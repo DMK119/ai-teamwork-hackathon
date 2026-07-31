@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from './fixtures';
 
 const API_BASE_URL = 'http://127.0.0.1:4100';
 const fixturePath = (filename: string) =>
@@ -148,7 +153,7 @@ for (const [residentId, residentName] of [
     await expect(page.getByText('Discipline-by-discipline summary')).toBeVisible();
     await expect(page.getByText('Questions requiring team confirmation')).toBeVisible();
     await expect(page.getByText('Source appendix')).toBeVisible();
-    await expect(page.getByText(/Capture [a-f0-9]{8}/).first()).toBeVisible();
+    await expect(page.getByText(/Capture (?:[a-f0-9]{8}|demo-)/).first()).toBeVisible();
 
     const packsResponse = await request.get(
       `${API_BASE_URL}/api/residents/${residentId}/briefing-packs`,

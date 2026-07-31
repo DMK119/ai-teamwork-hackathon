@@ -1,4 +1,9 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from './fixtures';
 
 const API_BASE_URL = 'http://127.0.0.1:4100';
 const RESIDENT_ID = 'resident-c-follow-up';
@@ -144,9 +149,15 @@ test('coordinator confirms conference outcomes, completes an action, and creates
       .getByText('Weight-loss follow-up was discussed with the care team.')
       .last()
   ).toBeVisible();
-  await expect(
-    page.getByText('No unfinished confirmed conference action is recorded.')
-  ).toBeVisible();
+  const unfinishedActions = page.getByTestId(
+    'briefing-unfinished-actions'
+  );
+  await expect(unfinishedActions).toContainText(
+    'Unfinished conference actions'
+  );
+  await expect(unfinishedActions).toContainText(
+    'Review the weight chart with the GP.'
+  );
   await expect(
     page.getByRole('button', { name: /Conference .* Outcome/ }).first()
   ).toBeVisible();

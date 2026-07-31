@@ -13,7 +13,7 @@ import type {
 
 export const FIXTURE_DIRECTORY = path.resolve(__dirname, '../../fixtures');
 
-interface FixtureExtraction {
+export interface FixtureExtraction {
   rawText: string;
   extractionConfidence: Confidence;
   provenance: Provenance[];

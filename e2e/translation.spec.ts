@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from './fixtures';
 
 const fixtureDirectory = path.resolve(__dirname, '../server/fixtures');
 
@@ -14,8 +19,24 @@ async function confirmFixture(
     date: string;
   }
 ) {
+  const headers = { 'X-Demo-Actor-Id': 'caregiver-demo' };
+  const existingResponse = await request.get(
+    'http://127.0.0.1:4100/api/residents/resident-b-translation/documents',
+    { headers }
+  );
+  expect(existingResponse.ok()).toBeTruthy();
+  const existingDocuments = (await existingResponse.json()).documents as Array<{
+    id: string;
+    originalFilename: string;
+  }>;
+  const existing = existingDocuments.find(
+    (document) => document.originalFilename === options.filename
+  );
+  if (existing) {
+    return existing;
+  }
   const ingested = await request.post('http://127.0.0.1:4100/api/documents/ingest', {
-    headers: { 'X-Demo-Actor-Id': 'caregiver-demo' },
+    headers,
     multipart: {
       residentId: 'resident-b-translation',
       documentType: options.documentType,
@@ -34,7 +55,7 @@ async function confirmFixture(
   const confirmed = await request.post(
     `http://127.0.0.1:4100/api/documents/drafts/${draft.id}/confirm`,
     {
-      headers: { 'X-Demo-Actor-Id': 'caregiver-demo' },
+      headers,
       data: {
         metadata: {
           documentType: draft.documentType,
@@ -51,20 +72,10 @@ async function confirmFixture(
   return (await confirmed.json()).document;
 }
 
-function captureBrowserErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
-  });
-  page.on('pageerror', (error) => errors.push(error.message));
-  return errors;
-}
-
 test('Wei Li’s record switches each confirmed source between Simplified Chinese and English', async ({
   page,
   request,
 }) => {
-  const browserErrors = captureBrowserErrors(page);
   const documents = [
     await confirmFixture(request, {
       filename: 'clean-discharge.docx',
@@ -124,5 +135,4 @@ test('Wei Li’s record switches each confirmed source between Simplified Chines
   );
   expect(cached.ok()).toBeTruthy();
   expect((await cached.json()).translation.cached).toBe(true);
-  expect(browserErrors).toEqual([]);
 });

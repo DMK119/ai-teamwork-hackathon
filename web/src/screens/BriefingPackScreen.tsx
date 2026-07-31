@@ -324,7 +324,10 @@ export default function BriefingPackScreen({
             />
           </View>
 
-          <View style={styles.section}>
+          <View
+            style={styles.section}
+            testID="briefing-unfinished-actions"
+          >
             <Text accessibilityRole="header" style={typography.subtitle}>
               Unfinished conference actions
             </Text>

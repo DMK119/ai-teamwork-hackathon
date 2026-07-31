@@ -11,9 +11,11 @@
     "test:unit": "npm --prefix server run test:unit",
     "test:integration": "npm --prefix server run test:integration",
     "test:e2e": "playwright test",
+    "test:e2e:accessibility": "playwright test e2e/accessibility.spec.ts e2e/responsive.mobile.spec.ts",
     "demo:reset": "npm --prefix server run demo:reset"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
     "@playwright/test": "^1.55.0",
     "@types/node": "^24.0.0",
     "typescript": "^5.8.3"

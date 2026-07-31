@@ -338,6 +338,7 @@ export default function CaseHomeScreen({
                 </Text>
                 <ScrollView
                   accessibilityLabel="Filter case file by discipline"
+                  accessibilityRole="radiogroup"
                   contentContainerStyle={styles.filterRow}
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -346,8 +347,9 @@ export default function CaseHomeScreen({
                     const selected = disciplineFilter === filter.value;
                     return (
                       <Pressable
-                        accessibilityRole="button"
-                        accessibilityState={{ selected }}
+                        aria-checked={selected}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: selected }}
                         key={filter.value}
                         onPress={() => setDisciplineFilter(filter.value)}
                         style={[styles.filterButton, selected && styles.filterButtonSelected]}

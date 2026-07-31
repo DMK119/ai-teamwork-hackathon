@@ -18,6 +18,12 @@ export default defineConfig({
     {
       name: 'desktop-chromium',
       use: { ...devices['Desktop Chrome'], channel: 'chrome' },
+      testIgnore: /.*\.mobile\.spec\.ts/,
+    },
+    {
+      name: 'phone-chromium',
+      use: { ...devices['Pixel 5'], channel: 'chrome' },
+      testMatch: /.*\.mobile\.spec\.ts/,
     },
   ],
   webServer: [
@@ -31,6 +37,9 @@ export default defineConfig({
         STORAGE_PATH: path.join(e2eRoot, 'uploads'),
         FIXTURE_MODE: 'true',
         MISTRAL_API_KEY: '',
+        HTTP_PROXY: 'http://127.0.0.1:9',
+        HTTPS_PROXY: 'http://127.0.0.1:9',
+        NO_PROXY: '127.0.0.1,localhost',
       },
       reuseExistingServer: false,
       timeout: 60_000,
@@ -41,6 +50,7 @@ export default defineConfig({
       env: {
         ...process.env,
         CI: '1',
+        EXPO_OFFLINE: '1',
         EXPO_PUBLIC_API_BASE_URL: 'http://127.0.0.1:4100',
       },
       reuseExistingServer: false,

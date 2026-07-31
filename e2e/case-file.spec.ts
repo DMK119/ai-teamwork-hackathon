@@ -1,4 +1,9 @@
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from './fixtures';
 
 const API_BASE_URL = 'http://127.0.0.1:4100';
 const RESIDENT_ID = 'resident-c-follow-up';

@@ -1,6 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+} from './fixtures';
 
 const API_BASE_URL = 'http://127.0.0.1:4100';
 const fixture = (filename: string) =>
@@ -16,6 +21,21 @@ async function confirmFixture(
   }
 ) {
   const headers = { 'X-Demo-Actor-Id': options.actorId };
+  const existingResponse = await request.get(
+    `${API_BASE_URL}/api/residents/${options.residentId}/documents`,
+    { headers }
+  );
+  expect(existingResponse.ok()).toBeTruthy();
+  const existingDocuments = (await existingResponse.json()).documents as Array<{
+    originalFilename: string;
+  }>;
+  if (
+    existingDocuments.some(
+      (document) => document.originalFilename === options.filename
+    )
+  ) {
+    return;
+  }
   const ingested = await request.post(`${API_BASE_URL}/api/captures/ingest`, {
     headers,
     multipart: {
@@ -67,6 +87,19 @@ async function confirmTyped(
   }
 ) {
   const headers = { 'X-Demo-Actor-Id': options.actorId };
+  const existingResponse = await request.get(
+    `${API_BASE_URL}/api/residents/${options.residentId}/documents`,
+    { headers }
+  );
+  expect(existingResponse.ok()).toBeTruthy();
+  const existingDocuments = (await existingResponse.json()).documents as Array<{
+    rawText: string;
+  }>;
+  if (
+    existingDocuments.some((document) => document.rawText === options.text)
+  ) {
+    return;
+  }
   const ingested = await request.post(`${API_BASE_URL}/api/captures/ingest`, {
     headers,
     multipart: {

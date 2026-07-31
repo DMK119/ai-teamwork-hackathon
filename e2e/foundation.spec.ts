@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './fixtures';
 
 test('backend exposes the Care Circle foundation', async ({ request }) => {
   const health = await request.get('http://127.0.0.1:4100/health');

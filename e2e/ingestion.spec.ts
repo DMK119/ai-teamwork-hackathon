@@ -1,16 +1,7 @@
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './fixtures';
 
 const fixture = (filename: string) => path.resolve(__dirname, '../server/fixtures', filename);
-
-function captureBrowserErrors(page: Page): string[] {
-  const errors: string[] = [];
-  page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(message.text());
-  });
-  page.on('pageerror', (error) => errors.push(error.message));
-  return errors;
-}
 
 async function openResident(page: Page, residentId: string) {
   await page.goto('/');
@@ -20,7 +11,6 @@ async function openResident(page: Page, residentId: string) {
 }
 
 test('uploads, reviews and confirms a clean source document', async ({ page }) => {
-  const browserErrors = captureBrowserErrors(page);
   await openResident(page, 'resident-a-medication');
   await page.getByRole('button', { name: 'Capture observation' }).click();
   await expect(page.getByRole('heading', { name: 'Capture an observation' })).toBeVisible();
@@ -42,11 +32,9 @@ test('uploads, reviews and confirms a clean source document', async ({ page }) =
   await expect(
     page.getByRole('button', { name: /Open clean-after-visit\.pdf/ })
   ).toContainText('CONFIRMED');
-  expect(browserErrors).toEqual([]);
 });
 
 test('locks the low-quality OCR draft until the uncertain dose is corrected', async ({ page, request }) => {
-  const browserErrors = captureBrowserErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await openResident(page, 'resident-d-uncertainty');
   await page.getByRole('button', { name: 'Capture observation' }).click();
@@ -86,11 +74,9 @@ test('locks the low-quality OCR draft until the uncertain dose is corrected', as
     nameAsWritten: 'Metoprolol',
     doseAsWritten: '25 mg',
   });
-  expect(browserErrors).toEqual([]);
 });
 
 test('captures a handwritten rounds note from the resident profile', async ({ page }) => {
-  const browserErrors = captureBrowserErrors(page);
   await openResident(page, 'resident-d-uncertainty');
   await page.getByRole('button', { name: 'Capture observation' }).click();
   await page.getByTestId('capture-kind-photo').click();
@@ -111,11 +97,9 @@ test('captures a handwritten rounds note from the resident profile', async ({ pa
   await expect(page.getByRole('heading', { name: 'Evelyn Hart' })).toBeVisible();
   await expect(page.getByText('handwritten-rounds-note.png')).toBeVisible();
   await expect(page.getByText('registered nurse', { exact: false }).last()).toBeVisible();
-  expect(browserErrors).toEqual([]);
 });
 
 test('captures a voice memo and requires transcript correction before confirmation', async ({ page }) => {
-  const browserErrors = captureBrowserErrors(page);
   await openResident(page, 'resident-d-uncertainty');
   await page.getByRole('button', { name: 'Capture observation' }).click();
   await page.getByTestId('capture-kind-voice').click();
@@ -139,5 +123,4 @@ test('captures a voice memo and requires transcript correction before confirmati
 
   await expect(page.getByRole('heading', { name: 'Evelyn Hart' })).toBeVisible();
   await expect(page.getByText('uncertain-hydration-memo.wav')).toBeVisible();
-  expect(browserErrors).toEqual([]);
 });
