@@ -3,6 +3,7 @@ import { Router } from 'express';
 
 import { CaseSchema } from '../contracts';
 import { sendApiError } from '../http/errors';
+import { getConfirmedDocuments } from './documents';
 
 interface CaseRow {
   id: string;
@@ -106,6 +107,18 @@ export function createCasesRouter(database: DatabaseSync): Router {
       )
       .all(request.params.caseId);
     response.json({ activity });
+  });
+
+  router.get('/:caseId/documents', (request, response) => {
+    const careCase = database.prepare('SELECT id FROM care_cases WHERE id = ?').get(request.params.caseId);
+    if (!careCase) {
+      return sendApiError(response, {
+        status: 404,
+        code: 'CASE_NOT_FOUND',
+        message: 'Care case not found.',
+      });
+    }
+    response.json({ documents: getConfirmedDocuments(database, request.params.caseId) });
   });
 
   return router;

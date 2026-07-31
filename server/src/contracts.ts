@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 export const CareModeSchema = z.enum(['self', 'caregiver']);
+export const ActorTypeSchema = z.enum(['self', 'caregiver', 'demo_system']);
 export const LanguageSchema = z.enum(['en', 'zh-CN']);
 export const DocumentTypeSchema = z.enum([
   'after_visit_summary',
@@ -123,6 +124,70 @@ export const ClaimSetSchema = z
   })
   .strict();
 
+export const DocumentMetadataSchema = z
+  .object({
+    documentType: DocumentTypeSchema,
+    providerAsWritten: z.string().trim().min(1).max(160).nullable(),
+    specialtyAsWritten: z.string().trim().min(1).max(160).nullable(),
+    documentDateAsWritten: z.string().trim().min(1).max(80).nullable(),
+  })
+  .strict();
+
+export const IngestDocumentFieldsSchema = DocumentMetadataSchema.extend({
+  caseId: z.string().min(1),
+  actorType: ActorTypeSchema.default('self'),
+}).strict();
+
+export const DocumentDraftSchema = DocumentMetadataSchema.extend({
+  id: z.string().min(1),
+  caseId: z.string().min(1),
+  processingStatus: DraftProcessingStatusSchema,
+  originalFilename: z.string().min(1),
+  mimeType: z.string().min(1),
+  sourceFileUrl: z.string().min(1),
+  rawText: z.string(),
+  extractionConfidence: ConfidenceSchema,
+  uncertainSpans: z.array(UncertainSpanSchema),
+  provenance: z.array(ProvenanceSchema),
+  proposedClaims: ClaimSetSchema,
+  processingError: z.string().nullable(),
+  expiresAt: z.string().datetime(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+}).strict();
+
+export const ResolvedUncertaintySchema = z
+  .object({
+    fieldPath: z.string().min(1),
+    correctedValue: z.string().trim().min(1).max(500),
+  })
+  .strict();
+
+export const ConfirmDraftRequestSchema = z
+  .object({
+    actorType: ActorTypeSchema.default('self'),
+    metadata: DocumentMetadataSchema,
+    claims: ClaimSetSchema,
+    resolvedUncertainties: z.array(ResolvedUncertaintySchema),
+  })
+  .strict();
+
+export const ConfirmedDocumentSchema = DocumentMetadataSchema.extend({
+  id: z.string().min(1),
+  caseId: z.string().min(1),
+  originalFilename: z.string().min(1),
+  mimeType: z.string().min(1),
+  sourceFileUrl: z.string().min(1),
+  rawText: z.string(),
+  extractionConfidence: ConfidenceSchema,
+  provenance: z.array(ProvenanceSchema),
+  revision: z.number().int().positive(),
+  confirmedAt: z.string().datetime(),
+  createdAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+  claims: ClaimSetSchema,
+}).strict();
+
 export const CaseSchema = z
   .object({
     id: z.string().min(1),
@@ -151,11 +216,19 @@ export const ApiErrorSchema = z
   .strict();
 
 export type CareMode = z.infer<typeof CareModeSchema>;
+export type ActorType = z.infer<typeof ActorTypeSchema>;
 export type Language = z.infer<typeof LanguageSchema>;
 export type DocumentType = z.infer<typeof DocumentTypeSchema>;
 export type Confidence = z.infer<typeof ConfidenceSchema>;
+export type Provenance = z.infer<typeof ProvenanceSchema>;
+export type UncertainSpan = z.infer<typeof UncertainSpanSchema>;
 export type MedicationClaim = z.infer<typeof MedicationClaimSchema>;
 export type CareInstructionClaim = z.infer<typeof CareInstructionClaimSchema>;
 export type LabResultClaim = z.infer<typeof LabResultClaimSchema>;
 export type ClaimSet = z.infer<typeof ClaimSetSchema>;
 export type CareCase = z.infer<typeof CaseSchema>;
+export type DocumentMetadata = z.infer<typeof DocumentMetadataSchema>;
+export type IngestDocumentFields = z.infer<typeof IngestDocumentFieldsSchema>;
+export type DocumentDraft = z.infer<typeof DocumentDraftSchema>;
+export type ConfirmDraftRequest = z.infer<typeof ConfirmDraftRequestSchema>;
+export type ConfirmedDocument = z.infer<typeof ConfirmedDocumentSchema>;

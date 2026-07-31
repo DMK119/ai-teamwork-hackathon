@@ -1,0 +1,716 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { DatabaseSync } from 'node:sqlite';
+import { Router } from 'express';
+import multer from 'multer';
+import { v4 as uuid } from 'uuid';
+import { z } from 'zod';
+
+import type { AppConfig } from '../config';
+import {
+  ClaimSetSchema,
+  ConfirmDraftRequestSchema,
+  ConfirmedDocumentSchema,
+  DocumentDraftSchema,
+  DocumentMetadataSchema,
+  IngestDocumentFieldsSchema,
+  ProvenanceSchema,
+  UncertainSpanSchema,
+  type ClaimSet,
+  type ConfirmedDocument,
+  type DocumentDraft,
+} from '../contracts';
+import { sendApiError } from '../http/errors';
+import {
+  MAX_UPLOAD_BYTES,
+  UploadValidationError,
+  validateUpload,
+} from '../lib/uploadValidation';
+import { DocumentProcessingError, processDocument } from '../services/documentProcessor';
+
+interface DocumentDraftRow {
+  id: string;
+  case_id: string;
+  processing_status: 'processing' | 'ready' | 'error';
+  document_type: string;
+  provider_as_written: string | null;
+  specialty_as_written: string | null;
+  document_date_as_written: string | null;
+  original_filename: string;
+  mime_type: string;
+  source_file_url: string;
+  raw_text: string;
+  extraction_confidence: 'high' | 'medium' | 'low' | 'uncertain';
+  uncertain_spans_json: string;
+  provenance_json: string;
+  proposed_claims_json: string;
+  processing_error: string | null;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+interface DocumentRow {
+  id: string;
+  case_id: string;
+  document_type: string;
+  provider_as_written: string | null;
+  specialty_as_written: string | null;
+  document_date_as_written: string | null;
+  original_filename: string;
+  mime_type: string;
+  source_file_url: string;
+  raw_text: string;
+  extraction_confidence: 'high' | 'medium' | 'low' | 'uncertain';
+  provenance_json: string;
+  revision: number;
+  confirmed_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+const DRAFT_SELECT = `
+  SELECT
+    id, case_id, processing_status, document_type, provider_as_written,
+    specialty_as_written, document_date_as_written, original_filename,
+    mime_type, source_file_url, raw_text, extraction_confidence,
+    uncertain_spans_json, provenance_json, proposed_claims_json,
+    processing_error, expires_at, created_at, updated_at
+  FROM document_drafts
+`;
+
+const DOCUMENT_SELECT = `
+  SELECT
+    id, case_id, document_type, provider_as_written, specialty_as_written,
+    document_date_as_written, original_filename, mime_type, source_file_url,
+    raw_text, extraction_confidence, provenance_json, revision, confirmed_at,
+    created_at, updated_at
+  FROM documents
+`;
+
+function parseJson<T>(json: string, schema: z.ZodType<T>): T {
+  return schema.parse(JSON.parse(json));
+}
+
+function mapDraft(row: DocumentDraftRow): DocumentDraft {
+  return DocumentDraftSchema.parse({
+    id: row.id,
+    caseId: row.case_id,
+    processingStatus: row.processing_status,
+    documentType: row.document_type,
+    providerAsWritten: row.provider_as_written,
+    specialtyAsWritten: row.specialty_as_written,
+    documentDateAsWritten: row.document_date_as_written,
+    originalFilename: row.original_filename,
+    mimeType: row.mime_type,
+    sourceFileUrl: row.source_file_url,
+    rawText: row.raw_text,
+    extractionConfidence: row.extraction_confidence,
+    uncertainSpans: parseJson(row.uncertain_spans_json, z.array(UncertainSpanSchema)),
+    provenance: parseJson(row.provenance_json, z.array(ProvenanceSchema)),
+    proposedClaims: parseJson(row.proposed_claims_json, ClaimSetSchema),
+    processingError: row.processing_error,
+    expiresAt: row.expires_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  });
+}
+
+function loadClaims(database: DatabaseSync, documentId: string): ClaimSet {
+  const medications = database
+    .prepare(
+      `SELECT
+        id,
+        name_as_written AS nameAsWritten,
+        normalized_name AS normalizedName,
+        dose_as_written AS doseAsWritten,
+        route_as_written AS routeAsWritten,
+        frequency_as_written AS frequencyAsWritten,
+        timing_as_written AS timingAsWritten,
+        food_instruction_as_written AS foodInstructionAsWritten,
+        status,
+        indication_as_written AS indicationAsWritten,
+        prescriber_as_written AS prescriberAsWritten,
+        confidence,
+        source_page AS sourcePage,
+        source_block_ids_json AS sourceBlockIdsJson
+       FROM medication_claims
+       WHERE document_id = ?
+       ORDER BY id`
+    )
+    .all(documentId)
+    .map((row) => {
+      const value = row as Record<string, unknown> & { sourceBlockIdsJson: string };
+      const { sourceBlockIdsJson, ...claim } = value;
+      return { ...claim, sourceBlockIds: JSON.parse(sourceBlockIdsJson) };
+    });
+
+  const instructions = database
+    .prepare(
+      `SELECT
+        id,
+        instruction_as_written AS instructionAsWritten,
+        category,
+        state,
+        due_date_as_written AS dueDateAsWritten,
+        due_date_iso AS dueDateIso,
+        responsible_party_as_written AS responsiblePartyAsWritten,
+        confidence,
+        source_page AS sourcePage,
+        source_block_ids_json AS sourceBlockIdsJson
+       FROM care_instruction_claims
+       WHERE document_id = ?
+       ORDER BY id`
+    )
+    .all(documentId)
+    .map((row) => {
+      const value = row as Record<string, unknown> & { sourceBlockIdsJson: string };
+      const { sourceBlockIdsJson, ...claim } = value;
+      return { ...claim, sourceBlockIds: JSON.parse(sourceBlockIdsJson) };
+    });
+
+  const labResults = database
+    .prepare(
+      `SELECT
+        id,
+        test_name_as_written AS testNameAsWritten,
+        value_as_written AS valueAsWritten,
+        unit_as_written AS unitAsWritten,
+        reference_range_as_written AS referenceRangeAsWritten,
+        collection_date_as_written AS collectionDateAsWritten,
+        confidence,
+        source_page AS sourcePage,
+        source_block_ids_json AS sourceBlockIdsJson
+       FROM lab_result_claims
+       WHERE document_id = ?
+       ORDER BY id`
+    )
+    .all(documentId)
+    .map((row) => {
+      const value = row as Record<string, unknown> & { sourceBlockIdsJson: string };
+      const { sourceBlockIdsJson, ...claim } = value;
+      return { ...claim, sourceBlockIds: JSON.parse(sourceBlockIdsJson) };
+    });
+
+  return ClaimSetSchema.parse({ medications, instructions, labResults });
+}
+
+function mapDocument(database: DatabaseSync, row: DocumentRow): ConfirmedDocument {
+  return ConfirmedDocumentSchema.parse({
+    id: row.id,
+    caseId: row.case_id,
+    documentType: row.document_type,
+    providerAsWritten: row.provider_as_written,
+    specialtyAsWritten: row.specialty_as_written,
+    documentDateAsWritten: row.document_date_as_written,
+    originalFilename: row.original_filename,
+    mimeType: row.mime_type,
+    sourceFileUrl: row.source_file_url,
+    rawText: row.raw_text,
+    extractionConfidence: row.extraction_confidence,
+    provenance: parseJson(row.provenance_json, z.array(ProvenanceSchema)),
+    revision: row.revision,
+    confirmedAt: row.confirmed_at,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    claims: loadClaims(database, row.id),
+  });
+}
+
+export function getConfirmedDocuments(database: DatabaseSync, caseId: string): ConfirmedDocument[] {
+  const rows = database
+    .prepare(`${DOCUMENT_SELECT} WHERE case_id = ? ORDER BY confirmed_at DESC, id`)
+    .all(caseId) as unknown as DocumentRow[];
+  return rows.map((row) => mapDocument(database, row));
+}
+
+function storageUrl(relativePath: string): string {
+  return `/uploads/${relativePath.split(path.sep).map(encodeURIComponent).join('/')}`;
+}
+
+function sourcePathFromUrl(storagePath: string, sourceFileUrl: string): string {
+  const decodedRelativePath = decodeURIComponent(sourceFileUrl.replace(/^\/uploads\//, ''));
+  const root = path.resolve(storagePath);
+  const candidate = path.resolve(root, decodedRelativePath);
+  if (!candidate.startsWith(`${root}${path.sep}`)) {
+    throw new Error('Stored source path escaped the upload directory.');
+  }
+  return candidate;
+}
+
+function removeDraftFiles(storagePath: string, draftId: string): void {
+  fs.rmSync(path.join(storagePath, 'drafts', draftId), { recursive: true, force: true });
+}
+
+function cleanupExpiredDrafts(database: DatabaseSync, storagePath: string, now: Date): void {
+  const expired = database
+    .prepare('SELECT id FROM document_drafts WHERE expires_at <= ?')
+    .all(now.toISOString()) as Array<{ id: string }>;
+  for (const draft of expired) {
+    removeDraftFiles(storagePath, draft.id);
+  }
+  database.prepare('DELETE FROM document_drafts WHERE expires_at <= ?').run(now.toISOString());
+}
+
+function nullableText(value: unknown): unknown {
+  return typeof value === 'string' && value.trim() === '' ? null : value ?? null;
+}
+
+function claimValueAtPath(claims: ClaimSet, fieldPath: string): unknown {
+  const segments = fieldPath.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+  let value: unknown = claims;
+  for (const segment of segments) {
+    if (value === null || typeof value !== 'object') return undefined;
+    value = (value as Record<string, unknown>)[segment];
+  }
+  return value;
+}
+
+function validateResolvedUncertainties(
+  draft: DocumentDraft,
+  claims: ClaimSet,
+  resolutions: Array<{ fieldPath: string; correctedValue: string }>
+): boolean {
+  return draft.uncertainSpans
+    .filter((span) => !span.resolved)
+    .every((span) => {
+      const resolution = resolutions.find((item) => item.fieldPath === span.fieldPath);
+      if (!resolution) return false;
+      const currentValue = claimValueAtPath(claims, span.fieldPath);
+      return (
+        currentValue === resolution.correctedValue &&
+        resolution.correctedValue !== span.textAsRead &&
+        !resolution.correctedValue.includes('?')
+      );
+    });
+}
+
+function insertClaims(database: DatabaseSync, documentId: string, claims: ClaimSet): void {
+  const insertMedication = database.prepare(
+    `INSERT INTO medication_claims (
+      id, document_id, name_as_written, normalized_name, dose_as_written,
+      route_as_written, frequency_as_written, timing_as_written,
+      food_instruction_as_written, status, indication_as_written,
+      prescriber_as_written, confidence, source_page, source_block_ids_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  for (const claim of claims.medications) {
+    insertMedication.run(
+      claim.id,
+      documentId,
+      claim.nameAsWritten,
+      claim.normalizedName,
+      claim.doseAsWritten,
+      claim.routeAsWritten,
+      claim.frequencyAsWritten,
+      claim.timingAsWritten,
+      claim.foodInstructionAsWritten,
+      claim.status,
+      claim.indicationAsWritten,
+      claim.prescriberAsWritten,
+      claim.confidence,
+      claim.sourcePage,
+      JSON.stringify(claim.sourceBlockIds)
+    );
+  }
+
+  const insertInstruction = database.prepare(
+    `INSERT INTO care_instruction_claims (
+      id, document_id, instruction_as_written, category, state,
+      due_date_as_written, due_date_iso, responsible_party_as_written,
+      confidence, source_page, source_block_ids_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  for (const claim of claims.instructions) {
+    insertInstruction.run(
+      claim.id,
+      documentId,
+      claim.instructionAsWritten,
+      claim.category,
+      claim.state,
+      claim.dueDateAsWritten,
+      claim.dueDateIso,
+      claim.responsiblePartyAsWritten,
+      claim.confidence,
+      claim.sourcePage,
+      JSON.stringify(claim.sourceBlockIds)
+    );
+  }
+
+  const insertLabResult = database.prepare(
+    `INSERT INTO lab_result_claims (
+      id, document_id, test_name_as_written, value_as_written,
+      unit_as_written, reference_range_as_written, collection_date_as_written,
+      confidence, source_page, source_block_ids_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  for (const claim of claims.labResults) {
+    insertLabResult.run(
+      claim.id,
+      documentId,
+      claim.testNameAsWritten,
+      claim.valueAsWritten,
+      claim.unitAsWritten,
+      claim.referenceRangeAsWritten,
+      claim.collectionDateAsWritten,
+      claim.confidence,
+      claim.sourcePage,
+      JSON.stringify(claim.sourceBlockIds)
+    );
+  }
+}
+
+export function createDocumentsRouter(
+  database: DatabaseSync,
+  config: AppConfig,
+  now: () => Date
+): Router {
+  const router = Router();
+  const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { files: 1, fileSize: MAX_UPLOAD_BYTES },
+  });
+
+  router.post('/ingest', (request, response) => {
+    upload.single('file')(request, response, (uploadError) => {
+      void (async () => {
+      if (uploadError instanceof multer.MulterError && uploadError.code === 'LIMIT_FILE_SIZE') {
+        return sendApiError(response, {
+          status: 413,
+          code: 'FILE_TOO_LARGE',
+          message: 'Choose a file no larger than 25 MB.',
+        });
+      }
+      if (uploadError) {
+        return sendApiError(response, {
+          status: 400,
+          code: 'UPLOAD_INVALID',
+          message: 'The file upload could not be read.',
+        });
+      }
+      if (!request.file) {
+        return sendApiError(response, {
+          status: 400,
+          code: 'FILE_REQUIRED',
+          message: 'Choose a JPEG, PNG, PDF, or DOCX file.',
+        });
+      }
+
+      const parsedFields = IngestDocumentFieldsSchema.safeParse({
+        caseId: request.body.caseId,
+        actorType: request.body.actorType,
+        documentType: request.body.documentType,
+        providerAsWritten: nullableText(request.body.providerAsWritten),
+        specialtyAsWritten: nullableText(request.body.specialtyAsWritten),
+        documentDateAsWritten: nullableText(request.body.documentDateAsWritten),
+      });
+      if (!parsedFields.success) {
+        return sendApiError(response, {
+          status: 400,
+          code: 'INVALID_DOCUMENT_METADATA',
+          message: 'Check the case, document type, provider, specialty, and document date.',
+        });
+      }
+
+      if (!database.prepare('SELECT id FROM care_cases WHERE id = ?').get(parsedFields.data.caseId)) {
+        return sendApiError(response, {
+          status: 404,
+          code: 'CASE_NOT_FOUND',
+          message: 'Care case not found.',
+        });
+      }
+
+      let validatedUpload;
+      try {
+        validatedUpload = validateUpload({
+          originalFilename: request.file.originalname,
+          mimeType: request.file.mimetype,
+          buffer: request.file.buffer,
+        });
+      } catch (error) {
+        if (error instanceof UploadValidationError) {
+          return sendApiError(response, {
+            status: 415,
+            code: error.code,
+            message: error.message,
+          });
+        }
+        throw error;
+      }
+
+      const currentTime = now();
+      cleanupExpiredDrafts(database, config.storagePath, currentTime);
+      const draftId = uuid();
+      const relativeFilePath = path.join('drafts', draftId, validatedUpload.safeFilename);
+      const draftFilePath = path.join(config.storagePath, relativeFilePath);
+      fs.mkdirSync(path.dirname(draftFilePath), { recursive: true });
+      fs.writeFileSync(draftFilePath, request.file.buffer, { flag: 'wx' });
+
+      const expiresAt = new Date(currentTime.getTime() + 24 * 60 * 60 * 1000).toISOString();
+      const timestamp = currentTime.toISOString();
+      database
+        .prepare(
+          `INSERT INTO document_drafts (
+            id, case_id, processing_status, document_type, provider_as_written,
+            specialty_as_written, document_date_as_written, original_filename,
+            mime_type, source_file_url, extraction_confidence, expires_at,
+            created_at, updated_at
+          ) VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, 'medium', ?, ?, ?)`
+        )
+        .run(
+          draftId,
+          parsedFields.data.caseId,
+          parsedFields.data.documentType,
+          parsedFields.data.providerAsWritten,
+          parsedFields.data.specialtyAsWritten,
+          parsedFields.data.documentDateAsWritten,
+          request.file.originalname,
+          validatedUpload.mimeType,
+          storageUrl(relativeFilePath),
+          expiresAt,
+          timestamp,
+          timestamp
+        );
+
+      try {
+        const processed = await processDocument({
+          config,
+          buffer: request.file.buffer,
+          mimeType: validatedUpload.mimeType,
+          documentType: parsedFields.data.documentType,
+          draftId,
+        });
+        database
+          .prepare(
+            `UPDATE document_drafts
+             SET processing_status = 'ready',
+                 raw_text = ?,
+                 extraction_confidence = ?,
+                 uncertain_spans_json = ?,
+                 provenance_json = ?,
+                 proposed_claims_json = ?,
+                 processing_error = NULL,
+                 updated_at = ?
+             WHERE id = ?`
+          )
+          .run(
+            processed.rawText,
+            processed.extractionConfidence,
+            JSON.stringify(processed.uncertainSpans),
+            JSON.stringify(processed.provenance),
+            JSON.stringify(processed.claims),
+            now().toISOString(),
+            draftId
+          );
+
+        const draftRow = database
+          .prepare(`${DRAFT_SELECT} WHERE id = ?`)
+          .get(draftId) as unknown as DocumentDraftRow;
+        return response.status(201).json({ draft: mapDraft(draftRow) });
+      } catch (error) {
+        const message =
+          error instanceof DocumentProcessingError
+            ? error.message
+            : 'The document could not be processed.';
+        database
+          .prepare(
+            `UPDATE document_drafts
+             SET processing_status = 'error', processing_error = ?, updated_at = ?
+             WHERE id = ?`
+          )
+          .run(message, now().toISOString(), draftId);
+        response.setHeader('Location', `/api/documents/drafts/${draftId}`);
+        return sendApiError(response, {
+          status: 503,
+          code: 'DOCUMENT_PROCESSING_FAILED',
+          message: 'The source was saved as a draft, but extraction failed. It is safe to retry.',
+          retryable: true,
+        });
+      }
+      })().catch((error: unknown) => {
+        console.error('[document-ingest] unexpected failure', error);
+        if (!response.headersSent) {
+          sendApiError(response, {
+            status: 500,
+            code: 'INGESTION_FAILED',
+            message: 'The document could not be saved. Nothing was added to the case.',
+            retryable: true,
+          });
+        }
+      });
+    });
+  });
+
+  router.get('/drafts/:draftId', (request, response) => {
+    cleanupExpiredDrafts(database, config.storagePath, now());
+    const row = database
+      .prepare(`${DRAFT_SELECT} WHERE id = ?`)
+      .get(request.params.draftId) as unknown as DocumentDraftRow | undefined;
+    if (!row) {
+      return sendApiError(response, {
+        status: 404,
+        code: 'DRAFT_NOT_FOUND',
+        message: 'Document draft not found or expired.',
+      });
+    }
+    return response.json({ draft: mapDraft(row) });
+  });
+
+  router.delete('/drafts/:draftId', (request, response) => {
+    const existing = database
+      .prepare('SELECT id FROM document_drafts WHERE id = ?')
+      .get(request.params.draftId);
+    if (!existing) {
+      return sendApiError(response, {
+        status: 404,
+        code: 'DRAFT_NOT_FOUND',
+        message: 'Document draft not found or expired.',
+      });
+    }
+    removeDraftFiles(config.storagePath, request.params.draftId);
+    database.prepare('DELETE FROM document_drafts WHERE id = ?').run(request.params.draftId);
+    return response.status(204).send();
+  });
+
+  router.post('/drafts/:draftId/confirm', (request, response) => {
+    cleanupExpiredDrafts(database, config.storagePath, now());
+    const row = database
+      .prepare(`${DRAFT_SELECT} WHERE id = ?`)
+      .get(request.params.draftId) as unknown as DocumentDraftRow | undefined;
+    if (!row) {
+      return sendApiError(response, {
+        status: 404,
+        code: 'DRAFT_NOT_FOUND',
+        message: 'Document draft not found or expired.',
+      });
+    }
+    const draft = mapDraft(row);
+    if (draft.processingStatus !== 'ready') {
+      return sendApiError(response, {
+        status: 409,
+        code: 'DRAFT_NOT_READY',
+        message: 'This draft must finish processing successfully before confirmation.',
+        retryable: draft.processingStatus === 'error',
+      });
+    }
+
+    const parsedBody = ConfirmDraftRequestSchema.safeParse(request.body);
+    if (!parsedBody.success) {
+      return sendApiError(response, {
+        status: 400,
+        code: 'INVALID_CONFIRMATION',
+        message: 'Check the document details and extracted fields before confirming.',
+      });
+    }
+    if (
+      !validateResolvedUncertainties(
+        draft,
+        parsedBody.data.claims,
+        parsedBody.data.resolvedUncertainties
+      )
+    ) {
+      return sendApiError(response, {
+        status: 422,
+        code: 'UNCERTAIN_FIELDS_UNRESOLVED',
+        message: 'Correct every unclear field using the source before confirming.',
+      });
+    }
+
+    const documentId = uuid();
+    const timestamp = now().toISOString();
+    const originalSourcePath = sourcePathFromUrl(config.storagePath, draft.sourceFileUrl);
+    const confirmedDirectory = path.join(config.storagePath, 'confirmed', documentId);
+    const confirmedSourcePath = path.join(confirmedDirectory, path.basename(originalSourcePath));
+    const confirmedRelativePath = path.relative(config.storagePath, confirmedSourcePath);
+    let fileMoved = false;
+
+    try {
+      fs.mkdirSync(confirmedDirectory, { recursive: true });
+      database.exec('BEGIN IMMEDIATE');
+      database
+        .prepare(
+          `INSERT INTO documents (
+            id, case_id, document_type, provider_as_written, specialty_as_written,
+            document_date_as_written, original_filename, mime_type, source_file_url,
+            raw_text, extraction_confidence, provenance_json, revision,
+            confirmed_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+        )
+        .run(
+          documentId,
+          draft.caseId,
+          parsedBody.data.metadata.documentType,
+          parsedBody.data.metadata.providerAsWritten,
+          parsedBody.data.metadata.specialtyAsWritten,
+          parsedBody.data.metadata.documentDateAsWritten,
+          draft.originalFilename,
+          draft.mimeType,
+          storageUrl(confirmedRelativePath),
+          draft.rawText,
+          draft.extractionConfidence,
+          JSON.stringify(draft.provenance),
+          timestamp,
+          timestamp,
+          timestamp
+        );
+      insertClaims(database, documentId, parsedBody.data.claims);
+      database
+        .prepare(
+          `INSERT INTO activity_log (id, case_id, actor_type, action, target_id, created_at)
+           VALUES (?, ?, ?, 'document_confirmed', ?, ?)`
+        )
+        .run(uuid(), draft.caseId, parsedBody.data.actorType, documentId, timestamp);
+      database.prepare('DELETE FROM document_drafts WHERE id = ?').run(draft.id);
+      database
+        .prepare('UPDATE care_cases SET updated_at = ? WHERE id = ?')
+        .run(timestamp, draft.caseId);
+
+      fs.renameSync(originalSourcePath, confirmedSourcePath);
+      fileMoved = true;
+      database.exec('COMMIT');
+    } catch (error) {
+      try {
+        database.exec('ROLLBACK');
+      } catch {
+        // The transaction may already have failed before it opened.
+      }
+      if (fileMoved && fs.existsSync(confirmedSourcePath)) {
+        fs.mkdirSync(path.dirname(originalSourcePath), { recursive: true });
+        fs.renameSync(confirmedSourcePath, originalSourcePath);
+      }
+      fs.rmSync(confirmedDirectory, { recursive: true, force: true });
+      return sendApiError(response, {
+        status: 500,
+        code: 'CONFIRMATION_FAILED',
+        message: 'Nothing was confirmed. Review the draft and try again.',
+        retryable: true,
+      });
+    }
+    try {
+      fs.rmSync(path.dirname(originalSourcePath), { recursive: true, force: true });
+    } catch (error) {
+      console.warn('[document-confirm] confirmed document but could not remove empty draft directory', error);
+    }
+
+    const confirmedRow = database
+      .prepare(`${DOCUMENT_SELECT} WHERE id = ?`)
+      .get(documentId) as unknown as DocumentRow;
+    return response.status(201).json({ document: mapDocument(database, confirmedRow) });
+  });
+
+  router.get('/:documentId', (request, response) => {
+    const row = database
+      .prepare(`${DOCUMENT_SELECT} WHERE id = ?`)
+      .get(request.params.documentId) as unknown as DocumentRow | undefined;
+    if (!row) {
+      return sendApiError(response, {
+        status: 404,
+        code: 'DOCUMENT_NOT_FOUND',
+        message: 'Confirmed document not found.',
+      });
+    }
+    return response.json({ document: mapDocument(database, row) });
+  });
+
+  return router;
+}

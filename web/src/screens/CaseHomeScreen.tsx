@@ -1,36 +1,53 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { fetchCase } from '../api/client';
+import { fetchCase, fetchDocuments } from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
-import type { CareCase, Language } from '../types';
+import type { CareCase, ConfirmedDocument, DocumentType, Language } from '../types';
 
 function languageLabel(language: Language): string {
   return language === 'zh-CN' ? '简体中文' : 'English';
 }
 
+const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
+  after_visit_summary: 'After-visit summary',
+  discharge_summary: 'Discharge summary',
+  prescription_label: 'Prescription label',
+  pill_bottle_label: 'Pill bottle label',
+  laboratory_result: 'Laboratory result',
+  referral_follow_up: 'Referral or follow-up',
+  other: 'Other care document',
+};
+
 export default function CaseHomeScreen({
   caseId,
   preferredLanguage,
   onBack,
+  onAddDocument,
 }: {
   caseId: string;
   preferredLanguage: Language;
   onBack: () => void;
+  onAddDocument: () => void;
 }) {
   const [careCase, setCareCase] = useState<CareCase | null>(null);
+  const [documents, setDocuments] = useState<ConfirmedDocument[]>([]);
   const [error, setError] = useState(false);
 
   const load = useCallback(() => {
     setError(false);
     setCareCase(null);
-    fetchCase(caseId)
-      .then(setCareCase)
+    Promise.all([fetchCase(caseId), fetchDocuments(caseId)])
+      .then(([loadedCase, loadedDocuments]) => {
+        setCareCase(loadedCase);
+        setDocuments(loadedDocuments);
+      })
       .catch(() => setError(true));
   }, [caseId]);
 
-  useEffect(load, [load]);
+  useFocusEffect(load);
 
   return (
     <View style={styles.page}>
@@ -92,24 +109,52 @@ export default function CaseHomeScreen({
                   <View style={styles.sectionCopy}>
                     <Text style={typography.subtitle}>Source documents</Text>
                     <Text style={styles.sectionDescription}>
-                      Upload and confirmation arrive in Stage 3. Nothing is added to a case without review.
+                      Every document and extracted field is reviewed before it joins this case.
                     </Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityState={{ disabled: true }}
-                    disabled
-                    style={styles.disabledButton}
+                    onPress={onAddDocument}
+                    style={styles.addButton}
                   >
-                    <Text style={styles.disabledButtonText}>Add a document</Text>
+                    <Text style={styles.addButtonText}>Add a document</Text>
                   </Pressable>
                 </View>
-                <View style={styles.emptyState}>
-                  <Text style={styles.emptyTitle}>No confirmed documents yet</Text>
-                  <Text style={styles.emptyText}>
-                    This foundation is ready for source-backed documents and structured claims.
-                  </Text>
-                </View>
+                {documents.length === 0 ? (
+                  <View style={styles.emptyState}>
+                    <Text style={styles.emptyTitle}>No confirmed documents yet</Text>
+                    <Text style={styles.emptyText}>
+                      Add a synthetic source, review its wording, then confirm it.
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.documentList}>
+                    {documents.map((document) => (
+                      <View key={document.id} style={styles.documentCard}>
+                        <View style={styles.documentHeading}>
+                          <View style={styles.documentTitleGroup}>
+                            <Text style={styles.documentType}>
+                              {DOCUMENT_TYPE_LABELS[document.documentType]}
+                            </Text>
+                            <Text style={styles.documentName}>{document.originalFilename}</Text>
+                          </View>
+                          <Text style={styles.confirmedTag}>CONFIRMED</Text>
+                        </View>
+                        <Text style={styles.documentMeta}>
+                          {document.providerAsWritten || 'Provider not recorded'}
+                          {document.documentDateAsWritten
+                            ? ` · ${document.documentDateAsWritten}`
+                            : ''}
+                        </Text>
+                        <Text style={styles.documentClaims}>
+                          {document.claims.medications.length} medicines ·{' '}
+                          {document.claims.instructions.length} instructions ·{' '}
+                          {document.claims.labResults.length} lab results
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
               </View>
 
               <View style={styles.section}>
@@ -242,17 +287,17 @@ const styles = StyleSheet.create({
     color: colors.muted,
     marginTop: spacing.xs,
   },
-  disabledButton: {
+  addButton: {
     ...touchTarget,
     justifyContent: 'center',
     paddingHorizontal: spacing.md,
     borderRadius: 12,
-    backgroundColor: colors.border,
+    backgroundColor: colors.primary,
   },
-  disabledButtonText: {
-    color: colors.muted,
+  addButtonText: {
+    color: colors.primaryText,
     fontSize: 17,
-    fontWeight: '700',
+    fontWeight: '800',
   },
   emptyState: {
     backgroundColor: colors.background,
@@ -268,6 +313,43 @@ const styles = StyleSheet.create({
     color: colors.muted,
     marginTop: spacing.xs,
   },
+  documentList: { gap: spacing.md, marginTop: spacing.lg },
+  documentCard: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    padding: spacing.md,
+  },
+  documentHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+  },
+  documentTitleGroup: { flex: 1, minWidth: 220 },
+  documentType: {
+    color: colors.primary,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  documentName: { ...typography.subtitle, marginTop: spacing.xs },
+  confirmedTag: {
+    color: colors.primary,
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '800',
+  },
+  documentMeta: { ...typography.body, color: colors.muted, marginTop: spacing.sm },
+  documentClaims: { ...typography.caption, fontWeight: '700', marginTop: spacing.sm },
   stateBox: {
     minHeight: 320,
     alignItems: 'center',

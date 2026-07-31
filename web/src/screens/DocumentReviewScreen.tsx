@@ -1,0 +1,645 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+
+import {
+  apiErrorMessage,
+  confirmDraft,
+  deleteDraft,
+  fetchDraft,
+  sourceUrl,
+} from '../api/client';
+import SafetyBanner from '../components/SafetyBanner';
+import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
+import type {
+  CareMode,
+  ClaimSet,
+  DocumentDraft,
+  DocumentMetadata,
+  MedicationClaim,
+} from '../types';
+
+function editable(value: string | null): string {
+  return value ?? '';
+}
+
+function nullable(value: string): string | null {
+  return value.trim() || null;
+}
+
+function valueAtPath(claims: ClaimSet, fieldPath: string): unknown {
+  const segments = fieldPath.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+  let value: unknown = claims;
+  for (const segment of segments) {
+    if (value === null || typeof value !== 'object') return undefined;
+    value = (value as Record<string, unknown>)[segment];
+  }
+  return value;
+}
+
+export default function DocumentReviewScreen({
+  draftId,
+  actorType,
+  onCancel,
+  onFinished,
+}: {
+  draftId: string;
+  actorType: CareMode;
+  onCancel: () => void;
+  onFinished: () => void;
+}) {
+  const [draft, setDraft] = useState<DocumentDraft | null>(null);
+  const [metadata, setMetadata] = useState<DocumentMetadata | null>(null);
+  const [claims, setClaims] = useState<ClaimSet | null>(null);
+  const [loadingError, setLoadingError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    fetchDraft(draftId)
+      .then((loadedDraft) => {
+        setDraft(loadedDraft);
+        setMetadata({
+          documentType: loadedDraft.documentType,
+          providerAsWritten: loadedDraft.providerAsWritten,
+          specialtyAsWritten: loadedDraft.specialtyAsWritten,
+          documentDateAsWritten: loadedDraft.documentDateAsWritten,
+        });
+        setClaims(loadedDraft.proposedClaims);
+      })
+      .catch((error) =>
+        setLoadingError(apiErrorMessage(error, 'This draft could not be opened.'))
+      );
+  }, [draftId]);
+
+  const unresolved = useMemo(() => {
+    if (!draft || !claims) return [];
+    return draft.uncertainSpans.filter((span) => {
+      const currentValue = valueAtPath(claims, span.fieldPath);
+      return (
+        typeof currentValue !== 'string' ||
+        currentValue === span.textAsRead ||
+        currentValue.includes('?') ||
+        currentValue.trim() === ''
+      );
+    });
+  }, [claims, draft]);
+
+  const updateMedication = (index: number, changes: Partial<MedicationClaim>) => {
+    setClaims((current) =>
+      current
+        ? {
+            ...current,
+            medications: current.medications.map((claim, claimIndex) =>
+              claimIndex === index ? { ...claim, ...changes } : claim
+            ),
+          }
+        : current
+    );
+  };
+
+  const discard = async () => {
+    setSubmitting(true);
+    setActionError(null);
+    try {
+      await deleteDraft(draftId);
+      onCancel();
+    } catch (error) {
+      setActionError(apiErrorMessage(error, 'The draft could not be discarded.'));
+      setSubmitting(false);
+    }
+  };
+
+  const confirm = async () => {
+    if (!draft || !metadata || !claims || unresolved.length > 0) return;
+    setSubmitting(true);
+    setActionError(null);
+    try {
+      await confirmDraft({
+        draftId,
+        actorType,
+        metadata,
+        claims,
+        resolvedUncertainties: draft.uncertainSpans.map((span) => ({
+          fieldPath: span.fieldPath,
+          correctedValue: String(valueAtPath(claims, span.fieldPath)),
+        })),
+      });
+      onFinished();
+    } catch (error) {
+      setActionError(apiErrorMessage(error, 'Nothing was confirmed. Review the fields and try again.'));
+      setSubmitting(false);
+    }
+  };
+
+  if (!draft || !metadata || !claims) {
+    return (
+      <View style={styles.page}>
+        <SafetyBanner />
+        <View accessibilityLiveRegion="polite" style={styles.loading}>
+          {loadingError ? (
+            <>
+              <Text style={styles.errorTitle}>Draft unavailable</Text>
+              <Text style={styles.errorText}>{loadingError}</Text>
+              <Pressable accessibilityRole="button" onPress={onCancel} style={styles.secondaryButton}>
+                <Text style={styles.secondaryText}>Back to case</Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <ActivityIndicator color={colors.primary} size="large" />
+              <Text style={styles.loadingText}>Preparing the review…</Text>
+            </>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  const isImage = draft.mimeType.startsWith('image/');
+  const source = sourceUrl(draft.sourceFileUrl);
+
+  return (
+    <View style={styles.page}>
+      <SafetyBanner />
+      <ScrollView contentContainerStyle={styles.scrollBody}>
+        <View style={styles.content}>
+          <Pressable accessibilityRole="button" onPress={onCancel} style={styles.backButton}>
+            <Text style={styles.backText}>← Back to case</Text>
+          </Pressable>
+
+          <Text style={styles.eyebrow}>HUMAN CONFIRMATION REQUIRED</Text>
+          <Text accessibilityRole="header" style={typography.title}>
+            Check the source before confirming
+          </Text>
+          <Text style={styles.intro}>
+            Edit anything that does not match the source. The extracted wording is not part of the case
+            until you confirm it.
+          </Text>
+
+          {draft.uncertainSpans.length > 0 ? (
+            <View accessibilityLiveRegion="polite" style={styles.uncertaintyBox}>
+              <Text style={styles.uncertaintyTitle}>Check {draft.uncertainSpans.length} unclear field</Text>
+              {draft.uncertainSpans.map((span) => (
+                <Text key={span.fieldPath} style={styles.uncertaintyText}>
+                  Read as “{span.textAsRead}”. {span.reason}
+                </Text>
+              ))}
+              <Text style={styles.uncertaintyStatus} testID="uncertainty-status">
+                {unresolved.length > 0
+                  ? 'Confirmation stays locked until this is corrected.'
+                  : 'Unclear field corrected. You can now confirm.'}
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.readyBox}>
+              <Text style={styles.readyText}>No low-confidence fields were found. Check every field anyway.</Text>
+            </View>
+          )}
+
+          <View style={styles.twoColumn}>
+            <View style={styles.sourceCard}>
+              <Text style={styles.sectionLabel}>SOURCE PREVIEW</Text>
+              <Text style={styles.sourceName}>{draft.originalFilename}</Text>
+              {isImage ? (
+                <Image
+                  accessibilityLabel={`Source preview for ${draft.originalFilename}`}
+                  resizeMode="contain"
+                  source={{ uri: source }}
+                  style={styles.sourceImage}
+                />
+              ) : (
+                <Pressable
+                  accessibilityRole="link"
+                  onPress={() => Linking.openURL(source)}
+                  style={styles.openSourceButton}
+                >
+                  <Text style={styles.openSourceText}>Open original {draft.mimeType.includes('pdf') ? 'PDF' : 'DOCX'} ↗</Text>
+                </Pressable>
+              )}
+              <Text style={styles.rawLabel}>Extracted source wording</Text>
+              <Text selectable style={styles.rawText}>
+                {draft.rawText}
+              </Text>
+            </View>
+
+            <View style={styles.reviewColumn}>
+              <View style={styles.claimCard}>
+                <Text style={styles.sectionLabel}>DOCUMENT DETAILS</Text>
+                <Text style={styles.label}>Provider or clinic</Text>
+                <TextInput
+                  accessibilityLabel="Provider or clinic"
+                  onChangeText={(value) => setMetadata({ ...metadata, providerAsWritten: nullable(value) })}
+                  style={styles.input}
+                  value={editable(metadata.providerAsWritten)}
+                />
+                <Text style={styles.label}>Specialty</Text>
+                <TextInput
+                  accessibilityLabel="Specialty"
+                  onChangeText={(value) => setMetadata({ ...metadata, specialtyAsWritten: nullable(value) })}
+                  style={styles.input}
+                  value={editable(metadata.specialtyAsWritten)}
+                />
+                <Text style={styles.label}>Document date as written</Text>
+                <TextInput
+                  accessibilityLabel="Document date as written"
+                  onChangeText={(value) =>
+                    setMetadata({ ...metadata, documentDateAsWritten: nullable(value) })
+                  }
+                  style={styles.input}
+                  value={editable(metadata.documentDateAsWritten)}
+                />
+              </View>
+
+              {claims.medications.map((claim, index) => (
+                <View key={claim.id} style={styles.claimCard}>
+                  <Text style={styles.sectionLabel}>MEDICINE {index + 1}</Text>
+                  <Text style={styles.label}>Medicine name as written</Text>
+                  <TextInput
+                    accessibilityLabel="Medicine name as written"
+                    onChangeText={(value) => updateMedication(index, { nameAsWritten: value })}
+                    style={styles.input}
+                    value={claim.nameAsWritten}
+                  />
+                  <Text style={styles.label}>Dose as written</Text>
+                  <TextInput
+                    accessibilityLabel="Dose as written"
+                    onChangeText={(value) => updateMedication(index, { doseAsWritten: nullable(value) })}
+                    style={[
+                      styles.input,
+                      draft.uncertainSpans.some(
+                        (span) => span.fieldPath === `medications.${index}.doseAsWritten`
+                      ) && unresolved.length > 0
+                        ? styles.inputUncertain
+                        : null,
+                    ]}
+                    testID={`medication-${index}-dose`}
+                    value={editable(claim.doseAsWritten)}
+                  />
+                  <Text style={styles.label}>Frequency as written</Text>
+                  <TextInput
+                    accessibilityLabel="Frequency as written"
+                    onChangeText={(value) =>
+                      updateMedication(index, { frequencyAsWritten: nullable(value) })
+                    }
+                    style={styles.input}
+                    value={editable(claim.frequencyAsWritten)}
+                  />
+                  <Text style={styles.label}>Timing as written</Text>
+                  <TextInput
+                    accessibilityLabel="Timing as written"
+                    onChangeText={(value) => updateMedication(index, { timingAsWritten: nullable(value) })}
+                    style={styles.input}
+                    value={editable(claim.timingAsWritten)}
+                  />
+                  <Text style={styles.label}>Food instruction as written</Text>
+                  <TextInput
+                    accessibilityLabel="Food instruction as written"
+                    onChangeText={(value) =>
+                      updateMedication(index, { foodInstructionAsWritten: nullable(value) })
+                    }
+                    style={styles.input}
+                    value={editable(claim.foodInstructionAsWritten)}
+                  />
+                  <Text style={styles.sourceReference}>
+                    Source: page {(claim.sourcePage ?? 0) + 1} · {claim.sourceBlockIds.join(', ')}
+                  </Text>
+                </View>
+              ))}
+
+              {claims.instructions.map((claim, index) => (
+                <View key={claim.id} style={styles.claimCard}>
+                  <Text style={styles.sectionLabel}>CARE INSTRUCTION {index + 1}</Text>
+                  <Text style={styles.label}>Instruction as written</Text>
+                  <TextInput
+                    accessibilityLabel="Instruction as written"
+                    multiline
+                    onChangeText={(value) =>
+                      setClaims((current) =>
+                        current
+                          ? {
+                              ...current,
+                              instructions: current.instructions.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, instructionAsWritten: value } : item
+                              ),
+                            }
+                          : current
+                      )
+                    }
+                    style={[styles.input, styles.multilineInput]}
+                    value={claim.instructionAsWritten}
+                  />
+                  <Text style={styles.label}>Due date as written</Text>
+                  <TextInput
+                    accessibilityLabel="Instruction due date as written"
+                    onChangeText={(value) =>
+                      setClaims((current) =>
+                        current
+                          ? {
+                              ...current,
+                              instructions: current.instructions.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, dueDateAsWritten: nullable(value) } : item
+                              ),
+                            }
+                          : current
+                      )
+                    }
+                    style={styles.input}
+                    value={editable(claim.dueDateAsWritten)}
+                  />
+                </View>
+              ))}
+
+              {claims.labResults.map((claim, index) => (
+                <View key={claim.id} style={styles.claimCard}>
+                  <Text style={styles.sectionLabel}>LAB RESULT {index + 1}</Text>
+                  <Text style={styles.label}>Test name as written</Text>
+                  <TextInput
+                    accessibilityLabel="Test name as written"
+                    onChangeText={(value) =>
+                      setClaims((current) =>
+                        current
+                          ? {
+                              ...current,
+                              labResults: current.labResults.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, testNameAsWritten: value } : item
+                              ),
+                            }
+                          : current
+                      )
+                    }
+                    style={styles.input}
+                    value={claim.testNameAsWritten}
+                  />
+                  <Text style={styles.label}>Value as written</Text>
+                  <TextInput
+                    accessibilityLabel="Lab value as written"
+                    onChangeText={(value) =>
+                      setClaims((current) =>
+                        current
+                          ? {
+                              ...current,
+                              labResults: current.labResults.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, valueAsWritten: value } : item
+                              ),
+                            }
+                          : current
+                      )
+                    }
+                    style={styles.input}
+                    value={claim.valueAsWritten}
+                  />
+                  <Text style={styles.label}>Unit as written</Text>
+                  <TextInput
+                    accessibilityLabel="Lab unit as written"
+                    onChangeText={(value) =>
+                      setClaims((current) =>
+                        current
+                          ? {
+                              ...current,
+                              labResults: current.labResults.map((item, itemIndex) =>
+                                itemIndex === index ? { ...item, unitAsWritten: nullable(value) } : item
+                              ),
+                            }
+                          : current
+                      )
+                    }
+                    style={styles.input}
+                    value={editable(claim.unitAsWritten)}
+                  />
+                </View>
+              ))}
+            </View>
+          </View>
+
+          {actionError ? (
+            <View accessibilityLiveRegion="polite" style={styles.errorBox}>
+              <Text style={styles.errorText}>{actionError}</Text>
+            </View>
+          ) : null}
+
+          <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: submitting }}
+              disabled={submitting}
+              onPress={discard}
+              style={styles.discardButton}
+            >
+              <Text style={styles.discardText}>Discard draft</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: submitting || unresolved.length > 0 }}
+              disabled={submitting || unresolved.length > 0}
+              onPress={confirm}
+              style={[
+                styles.confirmButton,
+                (submitting || unresolved.length > 0) && styles.confirmButtonDisabled,
+              ]}
+              testID="confirm-document"
+            >
+              {submitting ? <ActivityIndicator color={colors.primaryText} /> : null}
+              <Text
+                style={[
+                  styles.confirmText,
+                  (submitting || unresolved.length > 0) && styles.confirmTextDisabled,
+                ]}
+              >
+                {submitting ? 'Confirming…' : 'Confirm document'}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.background },
+  scrollBody: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg },
+  content: { ...contentWidth, maxWidth: 1180 },
+  loading: {
+    flex: 1,
+    minHeight: 400,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+    padding: spacing.lg,
+  },
+  loadingText: { ...typography.body, color: colors.muted },
+  backButton: {
+    ...touchTarget,
+    alignSelf: 'flex-start',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+    marginBottom: spacing.lg,
+  },
+  backText: { color: colors.primary, fontSize: 17, lineHeight: 24, fontWeight: '700' },
+  eyebrow: {
+    color: colors.primary,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: spacing.xs,
+  },
+  intro: { ...typography.body, color: colors.muted, maxWidth: 800, marginTop: spacing.sm },
+  uncertaintyBox: {
+    backgroundColor: colors.warningBackground,
+    borderWidth: 2,
+    borderColor: colors.warningBorder,
+    borderRadius: 16,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+  },
+  uncertaintyTitle: { ...typography.subtitle, color: colors.warningText },
+  uncertaintyText: { ...typography.body, color: colors.warningText, marginTop: spacing.xs },
+  uncertaintyStatus: {
+    ...typography.body,
+    color: colors.warningText,
+    fontWeight: '800',
+    marginTop: spacing.sm,
+  },
+  readyBox: {
+    backgroundColor: colors.softBlue,
+    borderRadius: 14,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+  },
+  readyText: { ...typography.body, color: colors.blueText, fontWeight: '700' },
+  twoColumn: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    gap: spacing.lg,
+    marginTop: spacing.lg,
+  },
+  sourceCard: {
+    flexGrow: 1,
+    flexBasis: 420,
+    minWidth: 280,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 18,
+    padding: spacing.lg,
+  },
+  reviewColumn: { flexGrow: 1, flexBasis: 500, minWidth: 280, gap: spacing.md },
+  claimCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 18,
+    padding: spacing.lg,
+    gap: spacing.xs,
+  },
+  sectionLabel: {
+    color: colors.primary,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+    marginBottom: spacing.sm,
+  },
+  sourceName: { ...typography.subtitle, marginBottom: spacing.md },
+  sourceImage: {
+    width: '100%',
+    aspectRatio: 800 / 430,
+    borderRadius: 12,
+    backgroundColor: colors.background,
+  },
+  openSourceButton: {
+    ...touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    paddingHorizontal: spacing.md,
+  },
+  openSourceText: { color: colors.primary, fontSize: 18, fontWeight: '700' },
+  rawLabel: { ...typography.body, fontWeight: '800', marginTop: spacing.lg },
+  rawText: {
+    ...typography.body,
+    color: colors.muted,
+    backgroundColor: colors.background,
+    borderRadius: 12,
+    padding: spacing.md,
+    marginTop: spacing.sm,
+  },
+  label: { ...typography.body, fontWeight: '700', marginTop: spacing.sm },
+  input: {
+    minHeight: 52,
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.surface,
+    color: colors.text,
+    fontSize: 18,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  inputUncertain: { borderColor: colors.warningBorder, backgroundColor: colors.warningBackground },
+  multilineInput: { minHeight: 92, textAlignVertical: 'top' },
+  sourceReference: { ...typography.caption, marginTop: spacing.sm },
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    marginTop: spacing.lg,
+  },
+  discardButton: {
+    ...touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    borderWidth: 2,
+    borderColor: colors.warningBorder,
+    borderRadius: 12,
+  },
+  discardText: { color: colors.warningText, fontSize: 18, fontWeight: '700' },
+  confirmButton: {
+    ...touchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.xl,
+    borderRadius: 12,
+    backgroundColor: colors.primary,
+  },
+  confirmButtonDisabled: { backgroundColor: colors.border },
+  confirmText: { color: colors.primaryText, fontSize: 18, fontWeight: '800' },
+  confirmTextDisabled: { color: colors.muted },
+  errorBox: {
+    backgroundColor: colors.warningBackground,
+    borderWidth: 2,
+    borderColor: colors.warningBorder,
+    borderRadius: 14,
+    padding: spacing.md,
+    marginTop: spacing.lg,
+  },
+  errorTitle: { ...typography.subtitle, color: colors.warningText },
+  errorText: { ...typography.body, color: colors.warningText },
+  secondaryButton: {
+    ...touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.lg,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    marginTop: spacing.md,
+  },
+  secondaryText: { color: colors.primary, fontSize: 18, fontWeight: '700' },
+});

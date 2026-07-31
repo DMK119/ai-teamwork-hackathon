@@ -4,6 +4,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
 import CaseHomeScreen from '../screens/CaseHomeScreen';
 import CaseListScreen from '../screens/CaseListScreen';
+import DocumentReviewScreen from '../screens/DocumentReviewScreen';
+import UploadDocumentScreen from '../screens/UploadDocumentScreen';
 import WelcomeScreen from '../screens/WelcomeScreen';
 import type { CareCase, CareSession, Language } from '../types';
 
@@ -11,6 +13,13 @@ type RootStackParamList = {
   Cases: undefined;
   CaseHome: {
     caseId: string;
+  };
+  UploadDocument: {
+    caseId: string;
+  };
+  DocumentReview: {
+    caseId: string;
+    draftId: string;
   };
 };
 
@@ -55,6 +64,34 @@ export default function RootNavigator({
               caseId={route.params.caseId}
               preferredLanguage={session.preferredLanguage}
               onBack={() => navigation.goBack()}
+              onAddDocument={() =>
+                navigation.navigate('UploadDocument', { caseId: route.params.caseId })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="UploadDocument">
+          {({ navigation, route }) => (
+            <UploadDocumentScreen
+              caseId={route.params.caseId}
+              actorType={session.mode}
+              onCancel={() => navigation.goBack()}
+              onDraftReady={(draftId) =>
+                navigation.replace('DocumentReview', {
+                  caseId: route.params.caseId,
+                  draftId,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="DocumentReview">
+          {({ navigation, route }) => (
+            <DocumentReviewScreen
+              draftId={route.params.draftId}
+              actorType={session.mode}
+              onCancel={() => navigation.goBack()}
+              onFinished={() => navigation.navigate('CaseHome', { caseId: route.params.caseId })}
             />
           )}
         </Stack.Screen>

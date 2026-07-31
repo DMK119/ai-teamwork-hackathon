@@ -2,11 +2,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import cors from 'cors';
-import express, { type Express } from 'express';
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 
 import type { AppConfig } from './config';
 import { sendApiError } from './http/errors';
 import { createCasesRouter } from './routes/cases';
+import { createDocumentsRouter } from './routes/documents';
 
 export interface AppDependencies {
   database: DatabaseSync;
@@ -14,7 +20,7 @@ export interface AppDependencies {
   now?: () => Date;
 }
 
-export function createApp({ database, config }: AppDependencies): Express {
+export function createApp({ database, config, now = () => new Date() }: AppDependencies): Express {
   fs.mkdirSync(config.storagePath, { recursive: true });
 
   const app = express();
@@ -34,6 +40,7 @@ export function createApp({ database, config }: AppDependencies): Express {
   });
 
   app.use('/api/cases', createCasesRouter(database));
+  app.use('/api/documents', createDocumentsRouter(database, config, now));
 
   app.use((_request, response) =>
     sendApiError(response, {
@@ -41,6 +48,26 @@ export function createApp({ database, config }: AppDependencies): Express {
       code: 'ROUTE_NOT_FOUND',
       message: 'The requested endpoint does not exist.',
     })
+  );
+
+  app.use(
+    (
+      error: unknown,
+      _request: Request,
+      response: Response,
+      next: NextFunction
+    ) => {
+      console.error('[api] unexpected failure', error);
+      if (response.headersSent) {
+        return next(error);
+      }
+      return sendApiError(response, {
+        status: 500,
+        code: 'INTERNAL_ERROR',
+        message: 'The request could not be completed.',
+        retryable: true,
+      });
+    }
   );
 
   return app;

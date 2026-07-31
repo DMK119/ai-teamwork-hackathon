@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run src/__tests__/contracts.test.ts",
-    "test:integration": "vitest run src/__tests__/foundation.integration.test.ts",
+    "test:integration": "vitest run src/__tests__/foundation.integration.test.ts src/__tests__/documents.integration.test.ts",
+    "fixtures:generate": "node scripts/generate-fixtures.mjs",
     "demo:reset": "tsx src/scripts/resetDemo.ts"
   },
   "dependencies": {
@@ -35,6 +36,7 @@
     "@types/node": "^24.0.0",
     "@types/pdf-parse": "^1.1.5",
     "@types/supertest": "^6.0.3",
+    "@playwright/test": "^1.55.0",
     "tsx": "^4.20.3",
     "typescript": "^5.8.3",
     "supertest": "^7.1.4",

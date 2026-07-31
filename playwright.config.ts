@@ -7,6 +7,7 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: path.join(e2eRoot, 'test-results'),
   fullyParallel: false,
+  workers: 1,
   retries: 0,
   reporter: 'list',
   use: {
