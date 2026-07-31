@@ -1,8 +1,24 @@
 import React, { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
-import { fetchCaseFile, fetchDocuments, fetchResident } from '../api/client';
+import {
+  apiErrorMessage,
+  fetchCaseFile,
+  fetchDocuments,
+  fetchResident,
+  fetchResidentSummary,
+  runReconciliation,
+  updateReconciliationFlag,
+} from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
@@ -13,6 +29,7 @@ import type {
   Language,
   Resident,
   ResidentCaseFile,
+  ResidentSummary,
 } from '../types';
 
 function languageLabel(language: Language): string {
@@ -90,8 +107,12 @@ export default function CaseHomeScreen({
   const [resident, setResident] = useState<Resident | null>(null);
   const [documents, setDocuments] = useState<ConfirmedDocument[]>([]);
   const [caseFile, setCaseFile] = useState<ResidentCaseFile | null>(null);
+  const [summary, setSummary] = useState<ResidentSummary | null>(null);
   const [disciplineFilter, setDisciplineFilter] = useState<Discipline | 'all'>('all');
   const [error, setError] = useState(false);
+  const [reconciliationError, setReconciliationError] = useState<string | null>(null);
+  const [reconciling, setReconciling] = useState(false);
+  const [updatingFlagId, setUpdatingFlagId] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(false);
@@ -100,11 +121,13 @@ export default function CaseHomeScreen({
       fetchResident(residentId, actorId),
       fetchDocuments(residentId, actorId),
       fetchCaseFile(residentId, actorId),
+      fetchResidentSummary(residentId, actorId),
     ])
-      .then(([loadedResident, loadedDocuments, loadedCaseFile]) => {
+      .then(([loadedResident, loadedDocuments, loadedCaseFile, loadedSummary]) => {
         setResident(loadedResident);
         setDocuments(loadedDocuments);
         setCaseFile(loadedCaseFile);
+        setSummary(loadedSummary);
       })
       .catch(() => setError(true));
   }, [actorId, residentId]);
@@ -114,6 +137,52 @@ export default function CaseHomeScreen({
     caseFile?.entries.filter(
       (entry) => disciplineFilter === 'all' || entry.discipline === disciplineFilter
     ) ?? [];
+
+  const compareRecords = async () => {
+    setReconciling(true);
+    setReconciliationError(null);
+    try {
+      await runReconciliation(residentId, actorId);
+      const [loadedSummary, loadedResident] = await Promise.all([
+        fetchResidentSummary(residentId, actorId),
+        fetchResident(residentId, actorId),
+      ]);
+      setSummary(loadedSummary);
+      setResident(loadedResident);
+    } catch (requestError) {
+      setReconciliationError(
+        apiErrorMessage(
+          requestError,
+          'The confirmed records could not be compared safely. Try again.'
+        )
+      );
+    } finally {
+      setReconciling(false);
+    }
+  };
+
+  const changeFlagStatus = async (
+    flagId: string,
+    status: 'open' | 'reviewed' | 'dismissed'
+  ) => {
+    setUpdatingFlagId(flagId);
+    setReconciliationError(null);
+    try {
+      await updateReconciliationFlag(flagId, status, actorId);
+      const [loadedSummary, loadedResident] = await Promise.all([
+        fetchResidentSummary(residentId, actorId),
+        fetchResident(residentId, actorId),
+      ]);
+      setSummary(loadedSummary);
+      setResident(loadedResident);
+    } catch (requestError) {
+      setReconciliationError(
+        apiErrorMessage(requestError, 'The signal status could not be updated.')
+      );
+    } finally {
+      setUpdatingFlagId(null);
+    }
+  };
 
   return (
     <View style={styles.page}>
@@ -355,11 +424,186 @@ export default function CaseHomeScreen({
               </View>
 
               <View style={styles.section}>
-                <Text style={typography.subtitle}>Reconciliation status</Text>
-                <Text style={styles.sectionDescription}>
-                  Ready after documents are confirmed. The app will compare source claims without deciding which
-                  discipline is correct.
+                <View style={styles.sectionHeading}>
+                  <View style={styles.sectionCopy}>
+                    <Text style={typography.subtitle}>Cross-discipline signals</Text>
+                    <Text style={styles.sectionDescription}>
+                      Deterministic rules compare confirmed records. No discipline is treated as the
+                      winner, and every signal remains a question for the care team.
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={documents.length === 0 || reconciling}
+                    onPress={compareRecords}
+                    style={[
+                      styles.addButton,
+                      (documents.length === 0 || reconciling) && styles.disabledButton,
+                    ]}
+                    testID="run-reconciliation"
+                  >
+                    {reconciling ? (
+                      <ActivityIndicator color={colors.primaryText} />
+                    ) : (
+                      <Text style={styles.addButtonText}>
+                        {summary?.reconciliationStatus === 'not_run'
+                          ? 'Compare confirmed records'
+                          : 'Compare again'}
+                      </Text>
+                    )}
+                  </Pressable>
+                </View>
+
+                <Text style={styles.reconciliationStatus} testID="reconciliation-status">
+                  {summary?.reconciliationStatus === 'complete'
+                    ? `COMPARED · ${summary.evaluationDate}`
+                    : summary?.reconciliationStatus === 'stale'
+                      ? 'OUT OF DATE · NEW CAPTURES ADDED'
+                      : documents.length === 0
+                        ? 'WAITING FOR CONFIRMED CAPTURES'
+                        : 'NOT YET COMPARED'}
                 </Text>
+
+                {reconciliationError ? (
+                  <View accessibilityLiveRegion="polite" style={styles.reconciliationError}>
+                    <Text style={styles.errorText}>{reconciliationError}</Text>
+                  </View>
+                ) : null}
+
+                {summary?.reconciliationStatus === 'complete' &&
+                summary.flags.length === 0 ? (
+                  <View style={styles.noSignals}>
+                    <Text style={styles.emptyTitle}>No rule-based signal found</Text>
+                    <Text style={styles.emptyText}>
+                      This does not verify that the record is complete. The care team still reviews
+                      the source material.
+                    </Text>
+                  </View>
+                ) : null}
+
+                {summary?.flags.length ? (
+                  <View style={styles.signalList} testID="reconciliation-signals">
+                    {summary.flags.map((flag) => (
+                      <View key={flag.id} style={styles.signalCard} testID={`signal-${flag.type}`}>
+                        <View style={styles.signalHeading}>
+                          <View style={styles.signalTitleGroup}>
+                            <Text style={styles.signalPriority}>
+                              {flag.reviewPriority.toUpperCase()} PRIORITY ·{' '}
+                              {flag.status.toUpperCase()}
+                            </Text>
+                            <Text style={styles.signalTitle}>{flag.headline}</Text>
+                          </View>
+                          <Text style={styles.confirmTag}>CONFIRM WITH CARE TEAM</Text>
+                        </View>
+                        <Text style={styles.signalExplanation}>{flag.explanation}</Text>
+                        <View style={styles.questionBox}>
+                          <Text style={styles.questionLabel}>ASK THE CARE TEAM</Text>
+                          <Text style={styles.questionText}>{flag.questionToAsk}</Text>
+                        </View>
+                        <Text style={styles.evidenceLabel}>CONFIRMED SOURCE WORDING</Text>
+                        <View style={styles.evidenceList}>
+                          {flag.evidence.map((evidence) => (
+                            <Pressable
+                              accessibilityLabel={`Open source: ${evidence.originalWording}`}
+                              accessibilityRole="button"
+                              key={`${evidence.documentId}-${evidence.claimId}`}
+                              onPress={() => onOpenDocument(evidence.documentId)}
+                              style={({ pressed }) => [
+                                styles.evidenceCard,
+                                pressed && styles.documentCardPressed,
+                              ]}
+                            >
+                              <Text style={styles.evidenceDiscipline}>
+                                {disciplineLabel(evidence.discipline)}
+                              </Text>
+                              <Text selectable style={styles.evidenceWording}>
+                                “{evidence.originalWording}”
+                              </Text>
+                              <Text style={styles.sourceReference}>
+                                Claim {evidence.claimId}
+                                {evidence.sourcePage !== null
+                                  ? ` · page ${evidence.sourcePage + 1}`
+                                  : ''}
+                                {evidence.sourceBlockIds.length
+                                  ? ` · ${evidence.sourceBlockIds.join(', ')}`
+                                  : ''}{' '}
+                                · Open source →
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                        {flag.interactionRule ? (
+                          <Pressable
+                            accessibilityRole="link"
+                            onPress={() => Linking.openURL(flag.interactionRule!.sourceUrl)}
+                            style={styles.ruleLink}
+                          >
+                            <Text style={styles.ruleLinkText}>
+                              Rule source: {flag.interactionRule.sourceTitle} ·{' '}
+                              {flag.interactionRule.sourceVersion} ↗
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                        <View style={styles.flagActions}>
+                          <Pressable
+                            accessibilityRole="button"
+                            disabled={updatingFlagId === flag.id}
+                            onPress={() =>
+                              changeFlagStatus(
+                                flag.id,
+                                flag.status === 'reviewed' ? 'open' : 'reviewed'
+                              )
+                            }
+                            style={styles.outlineAction}
+                          >
+                            <Text style={styles.outlineActionText}>
+                              {flag.status === 'reviewed' ? 'Mark open' : 'Mark reviewed'}
+                            </Text>
+                          </Pressable>
+                          {flag.status !== 'dismissed' ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={updatingFlagId === flag.id}
+                              onPress={() => changeFlagStatus(flag.id, 'dismissed')}
+                              style={styles.textAction}
+                            >
+                              <Text style={styles.textActionText}>Dismiss from open signals</Text>
+                            </Pressable>
+                          ) : (
+                            <Pressable
+                              accessibilityRole="button"
+                              disabled={updatingFlagId === flag.id}
+                              onPress={() => changeFlagStatus(flag.id, 'open')}
+                              style={styles.textAction}
+                            >
+                              <Text style={styles.textActionText}>Reopen signal</Text>
+                            </Pressable>
+                          )}
+                        </View>
+                        <Text style={styles.reviewMeaning}>
+                          Reviewed means discussed, not medically verified.
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {summary?.checklistItems.length ? (
+                  <View style={styles.checklist}>
+                    <Text style={styles.evidenceLabel}>UNCONFLICTED RECORDED ACTIONS</Text>
+                    {summary.checklistItems.map((item) => (
+                      <Pressable
+                        accessibilityRole="button"
+                        key={item.id}
+                        onPress={() => onOpenDocument(item.documentId)}
+                        style={styles.checklistItem}
+                      >
+                        <Text style={styles.checklistText}>{item.text}</Text>
+                        <Text style={styles.sourceReference}>Open confirmed source →</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
               </View>
             </>
           ) : null}
@@ -577,6 +821,190 @@ const styles = StyleSheet.create({
     color: colors.primaryText,
     fontSize: 17,
     fontWeight: '800',
+  },
+  disabledButton: {
+    opacity: 0.5,
+  },
+  reconciliationStatus: {
+    color: colors.primary,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    marginTop: spacing.md,
+  },
+  reconciliationError: {
+    backgroundColor: colors.warningBackground,
+    borderRadius: 12,
+    padding: spacing.md,
+    marginTop: spacing.md,
+  },
+  noSignals: {
+    backgroundColor: colors.surfaceMuted,
+    borderRadius: 14,
+    padding: spacing.md,
+    marginTop: spacing.md,
+  },
+  signalList: {
+    gap: spacing.lg,
+    marginTop: spacing.lg,
+  },
+  signalCard: {
+    borderWidth: 2,
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.warningBackground,
+    borderRadius: 16,
+    padding: spacing.lg,
+  },
+  signalHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: spacing.sm,
+  },
+  signalTitleGroup: {
+    flex: 1,
+    minWidth: 220,
+  },
+  signalPriority: {
+    color: colors.warningText,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  signalTitle: {
+    ...typography.subtitle,
+    color: colors.warningText,
+    marginTop: spacing.xs,
+  },
+  confirmTag: {
+    color: colors.warningText,
+    backgroundColor: colors.surface,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '800',
+  },
+  signalExplanation: {
+    ...typography.body,
+    color: colors.warningText,
+    marginTop: spacing.md,
+  },
+  questionBox: {
+    backgroundColor: colors.surface,
+    borderRadius: 12,
+    padding: spacing.md,
+    marginTop: spacing.md,
+  },
+  questionLabel: {
+    color: colors.primary,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  questionText: {
+    ...typography.body,
+    fontWeight: '800',
+    marginTop: spacing.xs,
+  },
+  evidenceLabel: {
+    color: colors.muted,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    marginTop: spacing.md,
+  },
+  evidenceList: {
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  evidenceCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: spacing.md,
+  },
+  evidenceDiscipline: {
+    color: colors.primary,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '800',
+  },
+  evidenceWording: {
+    ...typography.body,
+    fontWeight: '700',
+    marginTop: spacing.xs,
+  },
+  ruleLink: {
+    ...touchTarget,
+    justifyContent: 'center',
+    marginTop: spacing.sm,
+  },
+  ruleLinkText: {
+    color: colors.primary,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '800',
+  },
+  flagActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  outlineAction: {
+    ...touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+  },
+  outlineActionText: {
+    color: colors.primary,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '800',
+  },
+  textAction: {
+    ...touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+  },
+  textActionText: {
+    color: colors.primary,
+    fontSize: 15,
+    lineHeight: 22,
+    fontWeight: '700',
+    textDecorationLine: 'underline',
+  },
+  reviewMeaning: {
+    ...typography.caption,
+    marginTop: spacing.sm,
+  },
+  checklist: {
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    marginTop: spacing.lg,
+  },
+  checklistItem: {
+    backgroundColor: colors.background,
+    borderRadius: 12,
+    padding: spacing.md,
+    marginTop: spacing.sm,
+  },
+  checklistText: {
+    ...typography.body,
+    fontWeight: '700',
   },
   emptyState: {
     backgroundColor: colors.background,

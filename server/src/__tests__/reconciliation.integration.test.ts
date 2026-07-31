@@ -225,6 +225,22 @@ describe('resident reconciliation API', () => {
       },
     });
     expect(interaction.questionToAsk).toContain('doctor or pharmacist');
+    expect(interaction.evidence).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          documentId: 'case-a-source-one',
+          claimId: 'case-a-apixaban-5',
+          discipline: 'registered_nurse',
+          originalWording: expect.stringContaining('Apixaban'),
+          sourceBlockIds: ['block-case-a-apixaban-5'],
+        }),
+        expect.objectContaining({
+          documentId: 'case-a-source-three',
+          claimId: 'case-a-ibuprofen',
+          originalWording: expect.stringContaining('Ibuprofen'),
+        }),
+      ])
+    );
 
     const summary = await request(app())
       .get('/api/residents/resident-a-medication/summary')
@@ -236,6 +252,27 @@ describe('resident reconciliation API', () => {
     });
     expect(summary.body.summary.documentedMedications).toHaveLength(3);
     expect(summary.body.summary.flags).toHaveLength(2);
+
+    const reviewed = await request(app())
+      .patch(`/api/reconciliation-flags/${interaction.id}`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
+      .send({ status: 'reviewed' })
+      .expect(200);
+    expect(reviewed.body.flag).toMatchObject({
+      id: interaction.id,
+      status: 'reviewed',
+    });
+    const activity = database
+      .prepare(
+        `SELECT action, actor_id AS actorId
+         FROM activity_log
+         WHERE target_id = ?`
+      )
+      .get(interaction.id);
+    expect(activity).toEqual({
+      action: 'reconciliation_flag_reviewed',
+      actorId: 'specialist-rn-demo',
+    });
 
     await request(app())
       .post('/api/residents/resident-a-medication/reconcile')
@@ -435,5 +472,33 @@ describe('resident reconciliation API', () => {
       )
       .all('run-id') as Array<{ detail: string }>;
     expect(plan.some((row) => row.detail.includes('idx_reconciliation_flags_run'))).toBe(true);
+  });
+
+  it('validates flag changes and enforces resident assignment access', async () => {
+    insertDocument('status-source-one', 'resident-a-medication', '1 July 2026', [
+      medication('status-dose-one', 'Metoprolol', '25 mg'),
+    ]);
+    insertDocument('status-source-two', 'resident-a-medication', '2 July 2026', [
+      medication('status-dose-two', 'Metoprolol', '50 mg'),
+    ]);
+    const reconciled = await request(app())
+      .post('/api/residents/resident-a-medication/reconcile')
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
+      .expect(201);
+    const flagId = reconciled.body.reconciliation.flags[0].id;
+
+    const invalid = await request(app())
+      .patch(`/api/reconciliation-flags/${flagId}`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
+      .send({ status: 'verified' })
+      .expect(400);
+    expect(invalid.body.error.code).toBe('INVALID_RECONCILIATION_FLAG_STATUS');
+
+    const denied = await request(app())
+      .patch(`/api/reconciliation-flags/${flagId}`)
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
+      .send({ status: 'dismissed' })
+      .expect(403);
+    expect(denied.body.error.code).toBe('RESIDENT_ACCESS_DENIED');
   });
 });

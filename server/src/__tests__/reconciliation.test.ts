@@ -5,8 +5,10 @@ import {
   InteractionRuleSchema,
   type CareInstructionClaim,
   type ConfirmedDocument,
+  type Discipline,
   type InteractionRule,
   type MedicationClaim,
+  type ObservationClaim,
 } from '../contracts';
 import { APIXABAN_IBUPROFEN_RULE } from '../db/seed';
 import { MEDICINE_ALIAS_VERSION, normalizeMedicineName } from '../services/medicineAliases';
@@ -79,18 +81,40 @@ function instruction(
   };
 }
 
+function observation(
+  id: string,
+  textAsWritten: string,
+  category: ObservationClaim['category']
+): ObservationClaim {
+  return {
+    id,
+    category,
+    textAsWritten,
+    valueAsWritten: null,
+    unitAsWritten: null,
+    observedDateAsWritten: null,
+    confidence: 'high',
+    sourcePage: 0,
+    sourceBlockIds: [`block-${id}`],
+  };
+}
+
 function document(
   id: string,
   documentDateAsWritten: string,
   medications: MedicationClaim[] = [],
-  instructions: CareInstructionClaim[] = []
+  instructions: CareInstructionClaim[] = [],
+  options: {
+    discipline?: Discipline | null;
+    observations?: ObservationClaim[];
+  } = {}
 ): ConfirmedDocument {
   return {
     id,
     residentId: 'resident-test',
     createdByActorId: 'specialist-rn-demo',
     confirmedByActorId: 'specialist-rn-demo',
-    discipline: 'registered_nurse',
+    discipline: options.discipline ?? 'registered_nurse',
     captureKind: 'document',
     captureContext: 'care_document',
     mediaDurationSeconds: null,
@@ -110,7 +134,7 @@ function document(
     createdAt: '2026-07-31T10:00:00.000Z',
     updatedAt: '2026-07-31T10:00:00.000Z',
     claims: { medications, instructions, labResults: [] },
-    observations: [],
+    observations: options.observations ?? [],
   };
 }
 
@@ -245,6 +269,16 @@ describe('deterministic reconciliation rules', () => {
         { status: 'open', claimIds: candidate.claimIds },
       ])
     ).toEqual([]);
+    expect(
+      buildChecklistItems([planned, later], [
+        { status: 'reviewed', claimIds: candidate.claimIds },
+      ])
+    ).toEqual([]);
+    expect(
+      buildChecklistItems([planned, later], [
+        { status: 'dismissed', claimIds: candidate.claimIds },
+      ])
+    ).toEqual([]);
 
     const completed = document(
       'document-completed',
@@ -260,6 +294,158 @@ describe('deterministic reconciliation rules', () => {
     );
     expect(detect([planned, completed])).toEqual([]);
     expect(detect([planned, document('document-before-due', '10 July 2026')])).toEqual([]);
+  });
+
+  it('flags dietitian-recorded weight loss only when later RN or GP follow-up is absent', () => {
+    const weightLoss = document('weight-loss', '1 July 2026', [], [], {
+      discipline: 'dietetics',
+      observations: [
+        observation(
+          'weight-loss-claim',
+          'Unplanned weight loss of 3.2 kg since the last review.',
+          'nutrition_weight'
+        ),
+      ],
+    });
+    const unrelatedRn = document('unrelated-rn', '10 July 2026', [], [], {
+      discipline: 'registered_nurse',
+      observations: [
+        observation('unrelated-rn-claim', 'Settled after breakfast.', 'symptoms_general'),
+      ],
+    });
+    const candidate = detect([weightLoss, unrelatedRn]);
+    expect(candidate).toEqual([
+      expect.objectContaining({
+        type: 'weight_loss_without_follow_up',
+        documentIds: ['weight-loss'],
+        claimIds: ['weight-loss-claim'],
+        evidence: [
+          expect.objectContaining({
+            discipline: 'dietetics',
+            originalWording: 'Unplanned weight loss of 3.2 kg since the last review.',
+          }),
+        ],
+      }),
+    ]);
+
+    const gpFollowUp = document('gp-follow-up', '12 July 2026', [], [], {
+      discipline: 'general_practice',
+      observations: [
+        observation(
+          'gp-follow-up-claim',
+          'Reviewed the recorded weight loss with the care team.',
+          'nutrition_weight'
+        ),
+      ],
+    });
+    expect(detect([weightLoss, unrelatedRn, gpFollowUp])).toEqual([]);
+  });
+
+  it('flags a mobility concern only when a later physiotherapy response is absent', () => {
+    const concern = document('mobility-concern', '1 July 2026', [], [], {
+      discipline: 'registered_nurse',
+      observations: [
+        observation(
+          'mobility-concern-claim',
+          'Unsteady while walking to the dining room.',
+          'mobility_falls'
+        ),
+      ],
+    });
+    expect(detect([concern])).toEqual([
+      expect.objectContaining({
+        type: 'mobility_without_physio_response',
+        claimIds: ['mobility-concern-claim'],
+      }),
+    ]);
+
+    const response = document('physio-response', '2 July 2026', [], [], {
+      discipline: 'physiotherapy',
+      observations: [
+        observation(
+          'physio-response-claim',
+          'Mobility and balance reviewed.',
+          'mobility_falls'
+        ),
+      ],
+    });
+    expect(detect([concern, response])).toEqual([]);
+  });
+
+  it('finds opposing dietary instructions across disciplines without same-discipline noise', () => {
+    const restriction = document('fluid-restriction', '1 July 2026', [], [], {
+      discipline: 'general_practice',
+      observations: [
+        observation(
+          'fluid-restriction-claim',
+          'Limit fluid intake to the amount recorded in the plan.',
+          'care_instruction'
+        ),
+      ],
+    });
+    const encouragement = document('fluid-encouragement', '2 July 2026', [], [], {
+      discipline: 'dietetics',
+      observations: [
+        observation(
+          'fluid-encouragement-claim',
+          'Encourage extra water with each meal.',
+          'care_instruction'
+        ),
+      ],
+    });
+    expect(detect([restriction, encouragement])).toEqual([
+      expect.objectContaining({
+        type: 'conflicting_dietary_instruction',
+        claimIds: ['fluid-encouragement-claim', 'fluid-restriction-claim'],
+        evidence: [
+          expect.objectContaining({ discipline: 'dietetics' }),
+          expect.objectContaining({ discipline: 'general_practice' }),
+        ],
+      }),
+    ]);
+    expect(
+      detect([
+        restriction,
+        { ...encouragement, discipline: 'general_practice' },
+      ])
+    ).toEqual([]);
+  });
+
+  it('flags assigned work only after time or later records, and clears it after acknowledgement', () => {
+    const assigned = document(
+      'assigned-action',
+      '1 July 2026',
+      [],
+      [
+        instruction('assigned-action-claim', 'Physio to review transfers.', {
+          category: 'referral',
+          dueDateAsWritten: null,
+          dueDateIso: null,
+          responsiblePartyAsWritten: 'Physiotherapy',
+        }),
+      ]
+    );
+    expect(detect([assigned])).toEqual([]);
+    const laterRn = document('later-rn', '2 July 2026');
+    expect(detect([assigned, laterRn])).toEqual([
+      expect.objectContaining({
+        type: 'unacknowledged_action',
+        claimIds: ['assigned-action-claim'],
+        context: expect.objectContaining({ responsibleDiscipline: 'physiotherapy' }),
+      }),
+    ]);
+
+    const acknowledged = document('physio-ack', '3 July 2026', [], [], {
+      discipline: 'physiotherapy',
+      observations: [
+        observation(
+          'physio-ack-claim',
+          'Acknowledged and reviewed the transfer request.',
+          'mobility_falls'
+        ),
+      ],
+    });
+    expect(detect([assigned, laterRn, acknowledged])).toEqual([]);
   });
 
   it('builds checklist items only from confirmed planned instructions without open conflicts', () => {

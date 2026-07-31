@@ -22,6 +22,11 @@ import type {
   TranslationRecord,
   TranslationResponse,
   ResidentCaseFile,
+  ReconciliationFlagStatus,
+  ReconciliationResponse,
+  ReconciliationRun,
+  ResidentSummary,
+  ResidentSummaryResponse,
 } from '../types';
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:4000';
@@ -76,6 +81,41 @@ export async function fetchCaseFile(
     actorConfig(actorId)
   );
   return data.caseFile;
+}
+
+export async function fetchResidentSummary(
+  residentId: string,
+  actorId: string
+): Promise<ResidentSummary> {
+  const { data } = await api.get<ResidentSummaryResponse>(
+    `/api/residents/${residentId}/summary`,
+    actorConfig(actorId)
+  );
+  return data.summary;
+}
+
+export async function runReconciliation(
+  residentId: string,
+  actorId: string
+): Promise<ReconciliationRun> {
+  const { data } = await api.post<ReconciliationResponse>(
+    `/api/residents/${residentId}/reconcile`,
+    {},
+    actorConfig(actorId)
+  );
+  return data.reconciliation;
+}
+
+export async function updateReconciliationFlag(
+  flagId: string,
+  status: ReconciliationFlagStatus,
+  actorId: string
+): Promise<void> {
+  await api.patch(
+    `/api/reconciliation-flags/${flagId}`,
+    { status },
+    actorConfig(actorId)
+  );
 }
 
 export async function fetchDocument(

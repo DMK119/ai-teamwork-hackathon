@@ -325,3 +325,111 @@ export interface ResidentCaseFile {
 export interface CaseFileResponse {
   caseFile: ResidentCaseFile;
 }
+
+export type ReconciliationFlagType =
+  | 'different_dose'
+  | 'different_frequency'
+  | 'conflicting_timing'
+  | 'start_stop_conflict'
+  | 'possible_duplicate'
+  | 'possible_interaction'
+  | 'missing_follow_up'
+  | 'weight_loss_without_follow_up'
+  | 'mobility_without_physio_response'
+  | 'conflicting_dietary_instruction'
+  | 'unacknowledged_action'
+  | 'unclear_source';
+
+export type ReconciliationFlagStatus = 'open' | 'reviewed' | 'dismissed';
+
+export interface ReconciliationEvidence {
+  documentId: string;
+  claimId: string;
+  discipline: Discipline | null;
+  originalWording: string;
+  sourcePage: number | null;
+  sourceBlockIds: string[];
+}
+
+export interface InteractionRule {
+  id: string;
+  medicineA: string;
+  medicineB: string;
+  explanation: string;
+  sourceTitle: string;
+  sourceUrl: string;
+  sourceVersion: string;
+  reviewedAt: string;
+}
+
+export interface ReconciliationFlag {
+  id: string;
+  runId: string;
+  residentId: string;
+  type: ReconciliationFlagType;
+  reviewPriority: 'high' | 'medium' | 'low';
+  headline: string;
+  explanation: string;
+  questionToAsk: string;
+  documentIds: string[];
+  claimIds: string[];
+  evidence: ReconciliationEvidence[];
+  interactionRuleId: string | null;
+  interactionRule: InteractionRule | null;
+  status: ReconciliationFlagStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReconciliationRun {
+  id: string;
+  residentId: string;
+  inputDocumentIds: string[];
+  model: string;
+  evaluationDate: string;
+  createdAt: string;
+  flags: ReconciliationFlag[];
+}
+
+export interface DocumentedMedication {
+  claimId: string;
+  documentId: string;
+  nameAsWritten: string;
+  normalizedName: string;
+  doseAsWritten: string | null;
+  frequencyAsWritten: string | null;
+  status: MedicationClaim['status'];
+  sourcePage: number | null;
+  sourceBlockIds: string[];
+}
+
+export interface ChecklistItem {
+  id: string;
+  claimId: string;
+  documentId: string;
+  text: string;
+  category: CareInstructionClaim['category'];
+  dueDateAsWritten: string | null;
+  dueDateIso: string | null;
+  sourcePage: number | null;
+  sourceBlockIds: string[];
+}
+
+export interface ResidentSummary {
+  residentId: string;
+  reconciliationStatus: 'not_run' | 'complete' | 'stale';
+  latestRunId: string | null;
+  evaluationDate: string | null;
+  inputDocumentIds: string[];
+  documentedMedications: DocumentedMedication[];
+  checklistItems: ChecklistItem[];
+  flags: ReconciliationFlag[];
+}
+
+export interface ResidentSummaryResponse {
+  summary: ResidentSummary;
+}
+
+export interface ReconciliationResponse {
+  reconciliation: ReconciliationRun;
+}

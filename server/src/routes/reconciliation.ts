@@ -4,10 +4,12 @@ import { v4 as uuid } from 'uuid';
 
 import type { AppConfig } from '../config';
 import {
-  ResidentSummarySchema,
   InteractionRuleSchema,
+  ReconciliationEvidenceSchema,
   ReconciliationFlagSchema,
   ReconciliationRunSchema,
+  ResidentSummarySchema,
+  UpdateReconciliationFlagSchema,
   type InteractionRule,
   type ReconciliationFlag,
 } from '../contracts';
@@ -53,6 +55,7 @@ interface ReconciliationFlagRow {
   question_to_ask: string;
   document_ids_json: string;
   claim_ids_json: string;
+  evidence_json: string;
   interaction_rule_id: string | null;
   status: ReconciliationFlag['status'];
   created_at: string;
@@ -134,6 +137,7 @@ function mapFlag(row: ReconciliationFlagRow): ReconciliationFlag {
     questionToAsk: row.question_to_ask,
     documentIds: parseStringArray(row.document_ids_json),
     claimIds: parseStringArray(row.claim_ids_json),
+    evidence: ReconciliationEvidenceSchema.array().parse(JSON.parse(row.evidence_json)),
     interactionRuleId: row.interaction_rule_id,
     interactionRule,
     status: row.status,
@@ -148,7 +152,7 @@ function getRunFlags(database: DatabaseSync, runId: string): ReconciliationFlag[
       `SELECT
         rf.id, rf.run_id, rf.resident_id, rf.type, rf.review_priority,
         rf.headline, rf.explanation, rf.question_to_ask,
-        rf.document_ids_json, rf.claim_ids_json, rf.interaction_rule_id,
+        rf.document_ids_json, rf.claim_ids_json, rf.evidence_json, rf.interaction_rule_id,
         rf.status, rf.created_at, rf.updated_at,
         ir.id AS rule_id, ir.medicine_a, ir.medicine_b,
         ir.explanation AS rule_explanation, ir.source_title,
@@ -283,9 +287,9 @@ export function createReconciliationRouter(
       const insertFlag = database.prepare(
         `INSERT INTO reconciliation_flags (
           id, run_id, resident_id, type, review_priority, headline, explanation,
-          question_to_ask, document_ids_json, claim_ids_json,
+          question_to_ask, document_ids_json, claim_ids_json, evidence_json,
           interaction_rule_id, status, created_at, updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
       );
       for (const candidate of result.candidates) {
         const explanation = explanationByCandidate.get(candidate.id);
@@ -303,11 +307,18 @@ export function createReconciliationRouter(
           explanation.questionToAsk,
           JSON.stringify(candidate.documentIds),
           JSON.stringify(candidate.claimIds),
+          JSON.stringify(candidate.evidence),
           candidate.interactionRuleId,
           timestamp,
           timestamp
         );
       }
+      database
+        .prepare(
+          `INSERT INTO activity_log (id, resident_id, actor_id, action, target_id, created_at)
+           VALUES (?, ?, ?, 'reconciliation_completed', ?, ?)`
+        )
+        .run(uuid(), residentId, actor.id, runId, timestamp);
       database.exec('COMMIT');
     } catch (error) {
       database.exec('ROLLBACK');
@@ -365,6 +376,70 @@ export function createReconciliationRouter(
         checklistItems: buildChecklistItems(documents, flags),
         flags,
       }),
+    });
+  });
+
+  return router;
+}
+
+export function createReconciliationFlagsRouter(
+  database: DatabaseSync,
+  now: () => Date
+): Router {
+  const router = Router();
+
+  router.patch('/:flagId', (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
+    const existing = database
+      .prepare('SELECT resident_id FROM reconciliation_flags WHERE id = ?')
+      .get(request.params.flagId) as { resident_id: string } | undefined;
+    if (!existing) {
+      return sendApiError(response, {
+        status: 404,
+        code: 'RECONCILIATION_FLAG_NOT_FOUND',
+        message: 'Reconciliation signal not found.',
+      });
+    }
+    if (!requireResidentAccess(database, actor.id, existing.resident_id, response)) return;
+    const parsed = UpdateReconciliationFlagSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendApiError(response, {
+        status: 400,
+        code: 'INVALID_RECONCILIATION_FLAG_STATUS',
+        message: 'Choose open, reviewed, or dismissed.',
+      });
+    }
+    const timestamp = now().toISOString();
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database
+        .prepare('UPDATE reconciliation_flags SET status = ?, updated_at = ? WHERE id = ?')
+        .run(parsed.data.status, timestamp, request.params.flagId);
+      database
+        .prepare(
+          `INSERT INTO activity_log (id, resident_id, actor_id, action, target_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          uuid(),
+          existing.resident_id,
+          actor.id,
+          `reconciliation_flag_${parsed.data.status}`,
+          request.params.flagId,
+          timestamp
+        );
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+    return response.json({
+      flag: {
+        id: request.params.flagId,
+        status: parsed.data.status,
+        updatedAt: timestamp,
+      },
     });
   });
 

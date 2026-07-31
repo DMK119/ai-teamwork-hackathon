@@ -8,10 +8,14 @@ import {
   ReconciliationFlagTypeSchema,
   ReviewPrioritySchema,
   type ChecklistItem,
+  type CareInstructionClaim,
   type ConfirmedDocument,
+  type Discipline,
   type DocumentedMedication,
   type InteractionRule,
   type MedicationClaim,
+  type ObservationClaim,
+  type ReconciliationEvidence,
   type ReconciliationFlag,
 } from '../contracts';
 import { medicineSourceKey, normalizeMedicineName } from './medicineAliases';
@@ -68,6 +72,10 @@ const HEADLINES: Record<z.infer<typeof ReconciliationFlagTypeSchema>, string> = 
   possible_duplicate: 'Possible duplicate medicine record',
   possible_interaction: 'Possible interaction to confirm',
   missing_follow_up: 'Past-due follow-up not found in later records',
+  weight_loss_without_follow_up: 'Weight loss without a later RN or GP follow-up',
+  mobility_without_physio_response: 'Mobility concern without a later physiotherapy response',
+  conflicting_dietary_instruction: 'Conflicting dietary or fluid instructions',
+  unacknowledged_action: 'Assigned action not acknowledged by the responsible discipline',
   unclear_source: 'Unclear source information',
 };
 
@@ -81,6 +89,7 @@ export interface ReconciliationCandidate {
   headline: string;
   documentIds: string[];
   claimIds: string[];
+  evidence: ReconciliationEvidence[];
   interactionRuleId: string | null;
   context: Record<string, string | string[]>;
 }
@@ -114,8 +123,72 @@ interface MedicationEvidence {
   canonicalName: string;
 }
 
+interface InstructionEvidence {
+  document: ConfirmedDocument;
+  claim: CareInstructionClaim;
+}
+
+interface ObservationEvidence {
+  document: ConfirmedDocument;
+  claim: ObservationClaim;
+}
+
 function uniqueSorted(values: string[]): string[] {
   return Array.from(new Set(values)).sort();
+}
+
+function uniqueEvidence(items: ReconciliationEvidence[]): ReconciliationEvidence[] {
+  return Array.from(
+    new Map(items.map((item) => [`${item.documentId}:${item.claimId}`, item])).values()
+  ).sort(
+    (left, right) =>
+      left.documentId.localeCompare(right.documentId) ||
+      left.claimId.localeCompare(right.claimId)
+  );
+}
+
+function medicationSignalEvidence(item: MedicationEvidence): ReconciliationEvidence {
+  const claim = item.claim;
+  return {
+    documentId: item.document.id,
+    claimId: claim.id,
+    discipline: item.document.discipline,
+    originalWording: [
+      claim.nameAsWritten,
+      claim.doseAsWritten,
+      claim.routeAsWritten,
+      claim.frequencyAsWritten,
+      claim.timingAsWritten,
+      claim.foodInstructionAsWritten,
+      claim.status === 'stop' ? 'discontinued' : null,
+    ]
+      .filter(Boolean)
+      .join(' · '),
+    sourcePage: claim.sourcePage,
+    sourceBlockIds: claim.sourceBlockIds,
+  };
+}
+
+function instructionSignalEvidence(item: InstructionEvidence): ReconciliationEvidence {
+  return {
+    documentId: item.document.id,
+    claimId: item.claim.id,
+    discipline: item.document.discipline,
+    originalWording: item.claim.instructionAsWritten,
+    sourcePage: item.claim.sourcePage,
+    sourceBlockIds: item.claim.sourceBlockIds,
+  };
+}
+
+function observationSignalEvidence(item: ObservationEvidence): ReconciliationEvidence {
+  return {
+    documentId: item.document.id,
+    claimId: item.claim.id,
+    discipline: item.document.discipline,
+    originalWording: item.claim.textAsWritten,
+    sourcePage: item.claim.sourcePage,
+    sourceBlockIds: item.claim.sourceBlockIds,
+  };
 }
 
 function normalizeDose(value: string): string {
@@ -248,6 +321,7 @@ function createCandidate({
       ...extraDocumentIds,
     ]),
     claimIds: uniqueSorted(evidence.map((item) => item.claim.id)),
+    evidence: uniqueEvidence(evidence.map(medicationSignalEvidence)),
     interactionRuleId,
     context,
   };
@@ -439,6 +513,7 @@ function overdueCandidates(
           ...laterDocuments.map((candidate) => candidate.id),
         ]),
         claimIds: [claim.id],
+        evidence: [instructionSignalEvidence({ document, claim })],
         interactionRuleId: null,
         context: {
           instruction: claim.instructionAsWritten,
@@ -448,6 +523,285 @@ function overdueCandidates(
     }
   }
   return candidates;
+}
+
+function documentDate(document: ConfirmedDocument): Date {
+  return parseDocumentDate(document.documentDateAsWritten) ?? new Date(document.confirmedAt);
+}
+
+function isLaterDocument(
+  candidate: ConfirmedDocument,
+  source: ConfirmedDocument
+): boolean {
+  return (
+    candidate.id !== source.id &&
+    documentDate(candidate).getTime() > documentDate(source).getTime()
+  );
+}
+
+function allCareText(document: ConfirmedDocument): string {
+  return [
+    ...document.observations.map((claim) => claim.textAsWritten),
+    ...document.claims.instructions.map((claim) => claim.instructionAsWritten),
+  ]
+    .join(' ')
+    .toLocaleLowerCase();
+}
+
+function weightFollowUpCandidates(
+  documents: ConfirmedDocument[]
+): ReconciliationCandidate[] {
+  const concerns: ObservationEvidence[] = documents.flatMap((document) =>
+    document.discipline === 'dietetics'
+      ? document.observations
+          .filter(
+            (claim) =>
+              claim.category === 'nutrition_weight' &&
+              /(?:weight\s+(?:loss|drop|down|decreas)|lost\s+\d|unplanned\s+weight)/i.test(
+                claim.textAsWritten
+              )
+          )
+          .map((claim) => ({ document, claim }))
+      : []
+  );
+
+  return concerns.flatMap((concern) => {
+    const followedUp = documents.some(
+      (document) =>
+        isLaterDocument(document, concern.document) &&
+        ['registered_nurse', 'general_practice'].includes(document.discipline ?? '') &&
+        /(?:weight|nutrition|diet)/i.test(allCareText(document))
+    );
+    if (followedUp) return [];
+    return [
+      {
+        id: `weight_loss_without_follow_up:${concern.claim.id}`,
+        type: 'weight_loss_without_follow_up' as const,
+        reviewPriority: 'medium' as const,
+        headline: HEADLINES.weight_loss_without_follow_up,
+        documentIds: [concern.document.id],
+        claimIds: [concern.claim.id],
+        evidence: [observationSignalEvidence(concern)],
+        interactionRuleId: null,
+        context: {
+          sourceDiscipline: 'dietetics',
+          expectedDisciplines: ['registered_nurse', 'general_practice'],
+        },
+      },
+    ];
+  });
+}
+
+function mobilityResponseCandidates(
+  documents: ConfirmedDocument[]
+): ReconciliationCandidate[] {
+  const concerns: ObservationEvidence[] = documents.flatMap((document) =>
+    document.discipline !== 'physiotherapy'
+      ? document.observations
+          .filter(
+            (claim) =>
+              claim.category === 'mobility_falls' &&
+              /(?:fall|unsteady|mobility concern|difficulty|unable|declin|pain.*walk)/i.test(
+                claim.textAsWritten
+              )
+          )
+          .map((claim) => ({ document, claim }))
+      : []
+  );
+
+  return concerns.flatMap((concern) => {
+    const responseFound = documents.some(
+      (document) =>
+        document.discipline === 'physiotherapy' &&
+        isLaterDocument(document, concern.document) &&
+        /(?:walk|mobility|fall|gait|transfer|balance)/i.test(allCareText(document))
+    );
+    if (responseFound) return [];
+    return [
+      {
+        id: `mobility_without_physio_response:${concern.claim.id}`,
+        type: 'mobility_without_physio_response' as const,
+        reviewPriority: 'medium' as const,
+        headline: HEADLINES.mobility_without_physio_response,
+        documentIds: [concern.document.id],
+        claimIds: [concern.claim.id],
+        evidence: [observationSignalEvidence(concern)],
+        interactionRuleId: null,
+        context: {
+          sourceDiscipline: concern.document.discipline ?? 'patient_or_caregiver',
+          expectedDiscipline: 'physiotherapy',
+        },
+      },
+    ];
+  });
+}
+
+type NutritionDirection =
+  | 'restrict_fluid'
+  | 'encourage_fluid'
+  | 'high_protein'
+  | 'low_protein';
+
+function nutritionDirection(text: string): NutritionDirection | null {
+  const normalized = text.toLocaleLowerCase();
+  if (
+    /(?:restrict|limit).{0,24}(?:fluid|water|drink)|(?:fluid|water|drink).{0,24}(?:restrict|limit)/.test(
+      normalized
+    )
+  ) {
+    return 'restrict_fluid';
+  }
+  if (
+    /(?:encourage|increase|offer|extra).{0,24}(?:fluid|water|drink)|(?:fluid|water|drink).{0,24}(?:encourage|increase)/.test(
+      normalized
+    )
+  ) {
+    return 'encourage_fluid';
+  }
+  if (/(?:high|increase|extra).{0,16}protein/.test(normalized)) return 'high_protein';
+  if (/(?:low|limit|restrict).{0,16}protein/.test(normalized)) return 'low_protein';
+  return null;
+}
+
+function dietaryConflictCandidates(
+  documents: ConfirmedDocument[]
+): ReconciliationCandidate[] {
+  const evidence = [
+    ...documents.flatMap((document) =>
+      document.observations
+        .filter((claim) =>
+          ['nutrition_weight', 'care_instruction'].includes(claim.category)
+        )
+        .map((claim) => ({
+          document,
+          claimId: claim.id,
+          wording: claim.textAsWritten,
+          signal: observationSignalEvidence({ document, claim }),
+        }))
+    ),
+    ...documents.flatMap((document) =>
+      document.claims.instructions.map((claim) => ({
+        document,
+        claimId: claim.id,
+        wording: claim.instructionAsWritten,
+        signal: instructionSignalEvidence({ document, claim }),
+      }))
+    ),
+  ]
+    .map((item) => ({ ...item, direction: nutritionDirection(item.wording) }))
+    .filter(
+      (
+        item
+      ): item is typeof item & {
+        direction: NutritionDirection;
+      } => item.direction !== null
+    );
+  const opposing = new Map<NutritionDirection, NutritionDirection>([
+    ['restrict_fluid', 'encourage_fluid'],
+    ['encourage_fluid', 'restrict_fluid'],
+    ['high_protein', 'low_protein'],
+    ['low_protein', 'high_protein'],
+  ]);
+  const candidates: ReconciliationCandidate[] = [];
+  for (let leftIndex = 0; leftIndex < evidence.length; leftIndex += 1) {
+    for (let rightIndex = leftIndex + 1; rightIndex < evidence.length; rightIndex += 1) {
+      const left = evidence[leftIndex];
+      const right = evidence[rightIndex];
+      if (
+        left.document.id === right.document.id ||
+        left.document.discipline === right.document.discipline ||
+        opposing.get(left.direction) !== right.direction
+      ) {
+        continue;
+      }
+      const claimIds = uniqueSorted([left.claimId, right.claimId]);
+      candidates.push({
+        id: `conflicting_dietary_instruction:${claimIds.join(':')}`,
+        type: 'conflicting_dietary_instruction',
+        reviewPriority: 'high',
+        headline: HEADLINES.conflicting_dietary_instruction,
+        documentIds: uniqueSorted([left.document.id, right.document.id]),
+        claimIds,
+        evidence: uniqueEvidence([left.signal, right.signal]),
+        interactionRuleId: null,
+        context: {
+          recordedDirections: uniqueSorted([left.direction, right.direction]),
+        },
+      });
+    }
+  }
+  return candidates;
+}
+
+function responsibleDiscipline(value: string | null): Discipline | null {
+  const normalized = value?.toLocaleLowerCase() ?? '';
+  if (/\b(?:rn|nurse|nursing)\b/.test(normalized)) return 'registered_nurse';
+  if (/\b(?:physio|physiotherapy|physiotherapist)\b/.test(normalized)) {
+    return 'physiotherapy';
+  }
+  if (/\b(?:dietitian|dietetics)\b/.test(normalized)) return 'dietetics';
+  if (/\b(?:gp|doctor|general practice)\b/.test(normalized)) return 'general_practice';
+  if (/\b(?:pharmacist|pharmacy)\b/.test(normalized)) return 'pharmacy';
+  if (/\bcoordinator\b/.test(normalized)) return 'coordinator';
+  return null;
+}
+
+function unacknowledgedActionCandidates(
+  documents: ConfirmedDocument[],
+  evaluationDate: Date
+): ReconciliationCandidate[] {
+  const assigned: InstructionEvidence[] = documents.flatMap((document) =>
+    document.claims.instructions
+      .filter(
+        (claim) =>
+          claim.state === 'planned' &&
+          responsibleDiscipline(claim.responsiblePartyAsWritten) !== null
+      )
+      .map((claim) => ({ document, claim }))
+  );
+
+  return assigned.flatMap((action) => {
+    const target = responsibleDiscipline(action.claim.responsiblePartyAsWritten)!;
+    const laterDocuments = documents.filter((document) =>
+      isLaterDocument(document, action.document)
+    );
+    const dueDate = action.claim.dueDateIso
+      ? new Date(`${action.claim.dueDateIso}T00:00:00.000Z`)
+      : null;
+    if (
+      laterDocuments.length === 0 &&
+      (!dueDate || Number.isNaN(dueDate.getTime()) || dueDate >= evaluationDate)
+    ) {
+      return [];
+    }
+    const acknowledged = laterDocuments.some(
+      (document) =>
+        document.discipline === target &&
+        (document.claims.instructions.some(
+          (claim) =>
+            ['completed', 'cancelled'].includes(claim.state) &&
+            instructionsMatch(action.claim.instructionAsWritten, claim.instructionAsWritten)
+        ) ||
+          /(?:acknowledged|reviewed|completed|done|discussed)/i.test(allCareText(document)))
+    );
+    if (acknowledged) return [];
+    return [
+      {
+        id: `unacknowledged_action:${action.claim.id}`,
+        type: 'unacknowledged_action' as const,
+        reviewPriority: 'medium' as const,
+        headline: HEADLINES.unacknowledged_action,
+        documentIds: [action.document.id],
+        claimIds: [action.claim.id],
+        evidence: [instructionSignalEvidence(action)],
+        interactionRuleId: null,
+        context: {
+          responsibleDiscipline: target,
+          responsibleParty: action.claim.responsiblePartyAsWritten ?? target,
+        },
+      },
+    ];
+  });
 }
 
 export function detectReconciliationCandidates({
@@ -464,6 +818,10 @@ export function detectReconciliationCandidates({
     ...sameMedicineCandidates(evidence),
     ...interactionCandidates(evidence, interactionRules),
     ...overdueCandidates(documents, evaluationDate),
+    ...weightFollowUpCandidates(documents),
+    ...mobilityResponseCandidates(documents),
+    ...dietaryConflictCandidates(documents),
+    ...unacknowledgedActionCandidates(documents, evaluationDate),
   ].sort((left, right) => left.id.localeCompare(right.id));
 }
 
@@ -500,6 +858,29 @@ function fixtureExplanation(candidate: ReconciliationCandidate): CandidateExplan
     missing_follow_up: {
       explanation: `A confirmed record lists a follow-up due ${String(candidate.context.dueDate)}. It was not found as completed or cancelled in later confirmed records.`,
       questionToAsk: 'Can the care team confirm whether this follow-up has already happened?',
+    },
+    weight_loss_without_follow_up: {
+      explanation:
+        'A dietitian record notes weight loss. A later confirmed RN or GP follow-up about weight or nutrition was not found.',
+      questionToAsk: 'Can the RN or GP confirm whether this weight change has been reviewed?',
+    },
+    mobility_without_physio_response: {
+      explanation:
+        'A confirmed record notes a mobility concern. A later confirmed physiotherapy response was not found.',
+      questionToAsk:
+        'Can the physiotherapy team confirm whether this mobility concern has been reviewed?',
+    },
+    conflicting_dietary_instruction: {
+      explanation:
+        'Confirmed records from different disciplines contain opposing dietary or fluid instructions. The records do not identify a current instruction.',
+      questionToAsk:
+        'Can the care team confirm which recorded dietary or fluid instruction is current?',
+    },
+    unacknowledged_action: {
+      explanation:
+        'A confirmed record assigns an action to a care discipline, but a later acknowledgement from that discipline was not found.',
+      questionToAsk:
+        'Can the responsible discipline confirm whether this assigned action has been received?',
     },
     unclear_source: {
       explanation: 'A confirmed source contains information that remains unclear.',
@@ -562,7 +943,7 @@ async function generateLiveExplanations(
         {
           role: 'system',
           content:
-            'Explain only the supplied deterministic reconciliation candidates. Keep every candidateId exactly once. Describe what the records contain without choosing a winner. Each question must ask a doctor or pharmacist to confirm the records. Never diagnose, recommend a dose, or tell anyone to start, stop, skip, substitute, combine, avoid, or change a medicine.',
+            'Explain only the supplied deterministic reconciliation candidates. Keep every candidateId exactly once. Describe what the records contain without choosing a winner. Each question must ask the relevant care-team discipline to confirm the records. Never diagnose, recommend treatment or a dose, or tell anyone to start, stop, skip, substitute, combine, avoid, or change a medicine.',
         },
         { role: 'user', content: JSON.stringify(input) },
       ],
@@ -674,9 +1055,7 @@ export function buildChecklistItems(
   flags: Array<Pick<ReconciliationFlag, 'claimIds' | 'status'>>
 ): ChecklistItem[] {
   const conflictedClaimIds = new Set(
-    flags
-      .filter((flag) => flag.status === 'open')
-      .flatMap((flag) => flag.claimIds)
+    flags.flatMap((flag) => flag.claimIds)
   );
   return documents.flatMap((document) =>
     document.claims.instructions

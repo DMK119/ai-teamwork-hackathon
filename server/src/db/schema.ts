@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS schema_metadata (
@@ -242,6 +242,10 @@ export const SCHEMA_STATEMENTS = [
       'possible_duplicate',
       'possible_interaction',
       'missing_follow_up',
+      'weight_loss_without_follow_up',
+      'mobility_without_physio_response',
+      'conflicting_dietary_instruction',
+      'unacknowledged_action',
       'unclear_source'
     )),
     review_priority TEXT NOT NULL CHECK (review_priority IN ('high', 'medium', 'low')),
@@ -250,6 +254,7 @@ export const SCHEMA_STATEMENTS = [
     question_to_ask TEXT NOT NULL,
     document_ids_json TEXT NOT NULL,
     claim_ids_json TEXT NOT NULL,
+    evidence_json TEXT NOT NULL,
     interaction_rule_id TEXT REFERENCES interaction_rules(id),
     status TEXT NOT NULL CHECK (status IN ('open', 'reviewed', 'dismissed')),
     created_at TEXT NOT NULL,

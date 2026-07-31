@@ -38,9 +38,10 @@ test('uploads, reviews and confirms a clean source document', async ({ page }) =
   await page.getByRole('button', { name: 'Confirm capture' }).click();
 
   await expect(page.getByRole('heading', { name: 'Margaret Lewis' })).toBeVisible();
-  await expect(page.getByText('1', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('clean-after-visit.pdf')).toBeVisible();
-  await expect(page.getByText('CONFIRMED', { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /Open clean-after-visit\.pdf/ })
+  ).toContainText('CONFIRMED');
   expect(browserErrors).toEqual([]);
 });
 

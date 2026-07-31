@@ -14,7 +14,10 @@ import { SCHEMA_VERSION } from './db/schema';
 import { sendApiError } from './http/errors';
 import { createActorsRouter } from './routes/actors';
 import { createDocumentsRouter } from './routes/documents';
-import { createReconciliationRouter } from './routes/reconciliation';
+import {
+  createReconciliationFlagsRouter,
+  createReconciliationRouter,
+} from './routes/reconciliation';
 import { createResidentsRouter } from './routes/residents';
 import type { ReconciliationExplanationGenerator } from './services/reconciliation';
 import type { TranslationNarrativeGenerator } from './services/translation';
@@ -63,6 +66,7 @@ export function createApp({
       reconciliationExplanationGenerator
     )
   );
+  app.use('/api/reconciliation-flags', createReconciliationFlagsRouter(database, now));
   app.use(
     '/api/captures',
     createDocumentsRouter(database, config, now, translationGenerator)

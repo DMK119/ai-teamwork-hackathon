@@ -59,6 +59,10 @@ export const ReconciliationFlagTypeSchema = z.enum([
   'possible_duplicate',
   'possible_interaction',
   'missing_follow_up',
+  'weight_loss_without_follow_up',
+  'mobility_without_physio_response',
+  'conflicting_dietary_instruction',
+  'unacknowledged_action',
   'unclear_source',
 ]);
 export const ReconciliationFlagStatusSchema = z.enum(['open', 'reviewed', 'dismissed']);
@@ -395,6 +399,17 @@ export const InteractionRuleSchema = z
   })
   .strict();
 
+export const ReconciliationEvidenceSchema = z
+  .object({
+    documentId: z.string().min(1),
+    claimId: z.string().min(1),
+    discipline: DisciplineSchema.nullable(),
+    originalWording: z.string().min(1),
+    sourcePage: z.number().int().nonnegative().nullable(),
+    sourceBlockIds: z.array(z.string()),
+  })
+  .strict();
+
 export const ReconciliationFlagSchema = z
   .object({
     id: z.string().min(1),
@@ -407,11 +422,18 @@ export const ReconciliationFlagSchema = z
     questionToAsk: z.string().min(1),
     documentIds: z.array(z.string().min(1)).min(1),
     claimIds: z.array(z.string().min(1)).min(1),
+    evidence: z.array(ReconciliationEvidenceSchema).min(1),
     interactionRuleId: z.string().min(1).nullable(),
     interactionRule: InteractionRuleSchema.nullable(),
     status: ReconciliationFlagStatusSchema,
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
+  })
+  .strict();
+
+export const UpdateReconciliationFlagSchema = z
+  .object({
+    status: ReconciliationFlagStatusSchema,
   })
   .strict();
 
@@ -567,6 +589,7 @@ export type TranslationNarratives = z.infer<typeof TranslationNarrativesSchema>;
 export type TranslationContent = z.infer<typeof TranslationContentSchema>;
 export type TranslationRecord = z.infer<typeof TranslationRecordSchema>;
 export type InteractionRule = z.infer<typeof InteractionRuleSchema>;
+export type ReconciliationEvidence = z.infer<typeof ReconciliationEvidenceSchema>;
 export type ReconciliationFlag = z.infer<typeof ReconciliationFlagSchema>;
 export type ReconciliationRun = z.infer<typeof ReconciliationRunSchema>;
 export type DocumentedMedication = z.infer<typeof DocumentedMedicationSchema>;

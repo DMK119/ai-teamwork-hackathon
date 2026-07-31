@@ -180,6 +180,116 @@ const FIXTURES: readonly FixtureDefinition[] = [
     }),
   },
   {
+    filename: 'case-a-apixaban-5-label.png',
+    createExtraction: (draftId) => ({
+      rawText:
+        'SYNTHETIC MEDICATION RECORD\nApixaban 5 mg\nTake ONE tablet twice daily\nGP record',
+      extractionConfidence: 'high',
+      provenance: [
+        block(
+          'case-a-apixaban-5',
+          'Apixaban 5 mg\nTake ONE tablet twice daily',
+          0.99
+        ),
+      ],
+      uncertainSpans: [],
+      claims: {
+        medications: [
+          {
+            id: `${draftId}-med-1`,
+            nameAsWritten: 'Apixaban',
+            normalizedName: 'apixaban',
+            doseAsWritten: '5 mg',
+            routeAsWritten: 'oral',
+            frequencyAsWritten: 'twice daily',
+            timingAsWritten: null,
+            foodInstructionAsWritten: null,
+            status: 'continue',
+            indicationAsWritten: null,
+            prescriberAsWritten: 'GP',
+            confidence: 'high',
+            sourcePage: 0,
+            sourceBlockIds: ['case-a-apixaban-5'],
+          },
+        ],
+        instructions: [],
+        labResults: [],
+      },
+    }),
+  },
+  {
+    filename: 'case-a-apixaban-2-5-label.png',
+    createExtraction: (draftId) => ({
+      rawText:
+        'SYNTHETIC MEDICATION RECORD\nApixaban 2.5 mg\nTake ONE tablet twice daily\nPharmacy record',
+      extractionConfidence: 'high',
+      provenance: [
+        block(
+          'case-a-apixaban-2-5',
+          'Apixaban 2.5 mg\nTake ONE tablet twice daily',
+          0.99
+        ),
+      ],
+      uncertainSpans: [],
+      claims: {
+        medications: [
+          {
+            id: `${draftId}-med-1`,
+            nameAsWritten: 'Apixaban',
+            normalizedName: 'apixaban',
+            doseAsWritten: '2.5 mg',
+            routeAsWritten: 'oral',
+            frequencyAsWritten: 'twice daily',
+            timingAsWritten: null,
+            foodInstructionAsWritten: null,
+            status: 'continue',
+            indicationAsWritten: null,
+            prescriberAsWritten: 'Pharmacy',
+            confidence: 'high',
+            sourcePage: 0,
+            sourceBlockIds: ['case-a-apixaban-2-5'],
+          },
+        ],
+        instructions: [],
+        labResults: [],
+      },
+    }),
+  },
+  {
+    filename: 'case-a-ibuprofen-label.png',
+    createExtraction: (draftId) => ({
+      rawText:
+        'SYNTHETIC MEDICATION RECORD\nIbuprofen 200 mg\nRecorded as needed\nGP record',
+      extractionConfidence: 'high',
+      provenance: [
+        block('case-a-ibuprofen', 'Ibuprofen 200 mg\nRecorded as needed', 0.99),
+      ],
+      uncertainSpans: [],
+      claims: {
+        medications: [
+          {
+            id: `${draftId}-med-1`,
+            nameAsWritten: 'Ibuprofen',
+            normalizedName: 'ibuprofen',
+            doseAsWritten: '200 mg',
+            routeAsWritten: 'oral',
+            frequencyAsWritten: 'as needed',
+            timingAsWritten: null,
+            foodInstructionAsWritten: null,
+            status: 'continue',
+            indicationAsWritten: null,
+            prescriberAsWritten: 'GP',
+            confidence: 'high',
+            sourcePage: 0,
+            sourceBlockIds: ['case-a-ibuprofen'],
+          },
+        ],
+        instructions: [],
+        labResults: [],
+      },
+    }),
+  },
+  {
     filename: 'uncertain-metoprolol-label.jpg',
     createExtraction: (draftId) => ({
       rawText:
