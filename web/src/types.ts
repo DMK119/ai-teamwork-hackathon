@@ -1,77 +1,36 @@
-export type Role = 'specialist' | 'nurse' | 'family';
+export type CareMode = 'self' | 'caregiver';
+export type Language = 'en' | 'zh-CN';
 
-export type Discipline =
-  | 'nursing'
-  | 'medical'
-  | 'physio'
-  | 'dietetics'
-  | 'other';
+export interface CareSession {
+  mode: CareMode;
+  preferredLanguage: Language;
+}
 
-export interface User {
+export interface CareCase {
   id: string;
-  name: string;
-  role: Role;
-  discipline?: Discipline;
-}
-
-export interface Resident {
-  id: string;
-  name: string;
-  room: string;
-  facility_id: string;
-}
-
-export interface StructuredDraft {
-  summary: string;
-  key_observations: string[];
-  flags: string[];
-  discipline?: string;
-}
-
-export interface UploadDraft {
-  extractedText: string;
-  structuredDraft: StructuredDraft;
-  confidence: 'high' | 'medium' | 'low';
-  sourceFileUrl: string;
-  mediaType: string;
-  discipline: Discipline;
-  residentId: string;
-  specialistId?: string;
-}
-
-export interface ConfirmNoteInput {
-  residentId: string;
-  specialistId: string;
-  discipline: Discipline;
-  mediaType: string;
-  sourceFileUrl: string;
-  extractedText: string;
-  summary: string;
-  key_observations: string[];
-  flags: string[];
-  confidence: UploadDraft['confidence'];
-  familyVisible: boolean;
-}
-
-export interface Note {
-  id: string;
-  discipline: Discipline;
-  summary: string;
-  key_observations: string[];
-  flags: string[];
-  sourceFileUrl: string | null;
+  demoKey: string;
+  displayName: string;
+  description: string;
+  preferredLanguage: Language;
   createdAt: string;
+  updatedAt: string;
+  documentCount: number;
+  medicationCount: number;
+  openFlagCount: number;
 }
 
-export interface Report {
-  summary: string;
-  notes: Note[];
+export interface CasesResponse {
+  cases: CareCase[];
 }
 
-export interface ActivityEntry {
-  id: string;
-  resident_id: string;
-  actor_role: string;
-  action: string;
-  created_at: string;
+export interface CaseResponse {
+  case: CareCase;
+}
+
+export interface ApiErrorResponse {
+  error: {
+    code: string;
+    message: string;
+    retryable: boolean;
+  };
 }

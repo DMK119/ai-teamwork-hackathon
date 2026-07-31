@@ -1,0 +1,311 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { fetchCase } from '../api/client';
+import SafetyBanner from '../components/SafetyBanner';
+import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
+import type { CareCase, Language } from '../types';
+
+function languageLabel(language: Language): string {
+  return language === 'zh-CN' ? '简体中文' : 'English';
+}
+
+export default function CaseHomeScreen({
+  caseId,
+  preferredLanguage,
+  onBack,
+}: {
+  caseId: string;
+  preferredLanguage: Language;
+  onBack: () => void;
+}) {
+  const [careCase, setCareCase] = useState<CareCase | null>(null);
+  const [error, setError] = useState(false);
+
+  const load = useCallback(() => {
+    setError(false);
+    setCareCase(null);
+    fetchCase(caseId)
+      .then(setCareCase)
+      .catch(() => setError(true));
+  }, [caseId]);
+
+  useEffect(load, [load]);
+
+  return (
+    <View style={styles.page}>
+      <SafetyBanner />
+      <ScrollView contentContainerStyle={styles.scrollBody}>
+        <View style={styles.content}>
+          <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
+            <Text style={styles.backText}>← Back to synthetic cases</Text>
+          </Pressable>
+
+          {careCase === null && !error ? (
+            <View accessibilityLiveRegion="polite" style={styles.stateBox}>
+              <ActivityIndicator color={colors.primary} size="large" />
+              <Text style={styles.stateText}>Opening case…</Text>
+            </View>
+          ) : error ? (
+            <View accessibilityLiveRegion="polite" style={styles.errorBox}>
+              <Text style={styles.errorTitle}>This case could not be opened</Text>
+              <Text style={styles.errorText}>Check that the local server is running, then try again.</Text>
+              <Pressable accessibilityRole="button" onPress={load} style={styles.retryButton}>
+                <Text style={styles.retryText}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : careCase ? (
+            <>
+              <Text style={styles.eyebrow}>{careCase.displayName.split(' · ')[0]}</Text>
+              <Text accessibilityRole="header" style={typography.title}>
+                {careCase.displayName.split(' · ')[1]}
+              </Text>
+              <Text style={styles.description}>{careCase.description}</Text>
+
+              <View style={styles.statusRow}>
+                <View style={styles.statusCard}>
+                  <Text style={styles.statusValue}>{careCase.documentCount}</Text>
+                  <Text style={styles.statusLabel}>Confirmed documents</Text>
+                </View>
+                <View style={styles.statusCard}>
+                  <Text style={styles.statusValue}>{careCase.medicationCount}</Text>
+                  <Text style={styles.statusLabel}>Medicines as documented</Text>
+                </View>
+                <View style={styles.statusCard}>
+                  <Text style={styles.statusValue}>{careCase.openFlagCount}</Text>
+                  <Text style={styles.statusLabel}>Open questions</Text>
+                </View>
+              </View>
+
+              <View style={styles.callout}>
+                <Text style={styles.calloutLabel}>EXPLANATION LANGUAGE</Text>
+                <Text style={styles.calloutValue} testID="case-language-value">
+                  {languageLabel(preferredLanguage)}
+                </Text>
+                <Text style={styles.calloutText}>
+                  Medicine names, doses, dates, and measured values will remain exactly as confirmed in the source.
+                </Text>
+              </View>
+
+              <View style={styles.section}>
+                <View style={styles.sectionHeading}>
+                  <View style={styles.sectionCopy}>
+                    <Text style={typography.subtitle}>Source documents</Text>
+                    <Text style={styles.sectionDescription}>
+                      Upload and confirmation arrive in Stage 3. Nothing is added to a case without review.
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: true }}
+                    disabled
+                    style={styles.disabledButton}
+                  >
+                    <Text style={styles.disabledButtonText}>Add a document</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.emptyState}>
+                  <Text style={styles.emptyTitle}>No confirmed documents yet</Text>
+                  <Text style={styles.emptyText}>
+                    This foundation is ready for source-backed documents and structured claims.
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.section}>
+                <Text style={typography.subtitle}>Reconciliation status</Text>
+                <Text style={styles.sectionDescription}>
+                  Ready after documents are confirmed. The app will compare source claims without deciding which
+                  clinician is correct.
+                </Text>
+              </View>
+            </>
+          ) : null}
+        </View>
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: {
+    flex: 1,
+    backgroundColor: colors.background,
+  },
+  scrollBody: {
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.lg,
+  },
+  content: {
+    ...contentWidth,
+  },
+  backButton: {
+    ...touchTarget,
+    alignSelf: 'flex-start',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.sm,
+    marginBottom: spacing.lg,
+    borderRadius: 10,
+  },
+  backText: {
+    color: colors.primary,
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: '700',
+  },
+  eyebrow: {
+    color: colors.primary,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '800',
+    letterSpacing: 1,
+    marginBottom: spacing.xs,
+  },
+  description: {
+    ...typography.body,
+    color: colors.muted,
+    maxWidth: 720,
+    marginTop: spacing.sm,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.md,
+    marginTop: spacing.xl,
+  },
+  statusCard: {
+    flexGrow: 1,
+    minWidth: 190,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 16,
+    padding: spacing.md,
+  },
+  statusValue: {
+    color: colors.primary,
+    fontSize: 30,
+    lineHeight: 36,
+    fontWeight: '800',
+  },
+  statusLabel: {
+    ...typography.caption,
+    fontWeight: '700',
+    marginTop: spacing.xs,
+  },
+  callout: {
+    backgroundColor: colors.softBlue,
+    borderRadius: 16,
+    padding: spacing.md,
+    marginTop: spacing.xl,
+  },
+  calloutLabel: {
+    color: colors.blueText,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  calloutValue: {
+    color: colors.blueText,
+    fontSize: 20,
+    lineHeight: 27,
+    fontWeight: '800',
+    marginTop: spacing.xs,
+  },
+  calloutText: {
+    ...typography.body,
+    color: colors.blueText,
+    marginTop: spacing.xs,
+  },
+  section: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 18,
+    padding: spacing.lg,
+    marginTop: spacing.lg,
+  },
+  sectionHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+  },
+  sectionCopy: {
+    flex: 1,
+    minWidth: 240,
+  },
+  sectionDescription: {
+    ...typography.body,
+    color: colors.muted,
+    marginTop: spacing.xs,
+  },
+  disabledButton: {
+    ...touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: 12,
+    backgroundColor: colors.border,
+  },
+  disabledButtonText: {
+    color: colors.muted,
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  emptyState: {
+    backgroundColor: colors.background,
+    borderRadius: 14,
+    padding: spacing.lg,
+    marginTop: spacing.lg,
+  },
+  emptyTitle: {
+    ...typography.subtitle,
+  },
+  emptyText: {
+    ...typography.body,
+    color: colors.muted,
+    marginTop: spacing.xs,
+  },
+  stateBox: {
+    minHeight: 320,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
+  },
+  stateText: {
+    ...typography.body,
+    color: colors.muted,
+  },
+  errorBox: {
+    borderWidth: 2,
+    borderColor: colors.warningBorder,
+    borderRadius: 16,
+    backgroundColor: colors.warningBackground,
+    padding: spacing.lg,
+  },
+  errorTitle: {
+    ...typography.subtitle,
+    color: colors.warningText,
+  },
+  errorText: {
+    ...typography.body,
+    color: colors.warningText,
+    marginTop: spacing.sm,
+  },
+  retryButton: {
+    ...touchTarget,
+    alignSelf: 'flex-start',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    marginTop: spacing.md,
+  },
+  retryText: {
+    color: colors.primaryText,
+    fontSize: 17,
+    fontWeight: '700',
+  },
+});
