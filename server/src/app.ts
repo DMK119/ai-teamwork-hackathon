@@ -13,6 +13,10 @@ import type { AppConfig } from './config';
 import { SCHEMA_VERSION } from './db/schema';
 import { sendApiError } from './http/errors';
 import { createActorsRouter } from './routes/actors';
+import {
+  createBriefingPacksRouter,
+  createResidentBriefingPacksRouter,
+} from './routes/briefingPacks';
 import { createDocumentsRouter } from './routes/documents';
 import {
   createReconciliationFlagsRouter,
@@ -59,6 +63,10 @@ export function createApp({
   app.use('/api/residents', createResidentsRouter(database));
   app.use(
     '/api/residents',
+    createResidentBriefingPacksRouter(database, config, now)
+  );
+  app.use(
+    '/api/residents',
     createReconciliationRouter(
       database,
       config,
@@ -67,6 +75,7 @@ export function createApp({
     )
   );
   app.use('/api/reconciliation-flags', createReconciliationFlagsRouter(database, now));
+  app.use('/api/briefing-packs', createBriefingPacksRouter(database, config));
   app.use(
     '/api/captures',
     createDocumentsRouter(database, config, now, translationGenerator)

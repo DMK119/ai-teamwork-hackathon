@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS schema_metadata (
@@ -260,6 +260,16 @@ export const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS briefing_packs (
+    id TEXT PRIMARY KEY,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    created_by_actor_id TEXT NOT NULL REFERENCES demo_actors(id),
+    input_document_ids_json TEXT NOT NULL,
+    reconciliation_run_id TEXT REFERENCES reconciliation_runs(id),
+    snapshot_json TEXT NOT NULL,
+    pdf_url TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS activity_log (
     id TEXT PRIMARY KEY,
     resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
@@ -282,11 +292,13 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_reconciliation_flags_resident_open
    ON reconciliation_flags(resident_id, status)
    WHERE status = 'open'`,
+  'CREATE INDEX IF NOT EXISTS idx_briefing_packs_resident_created ON briefing_packs(resident_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_activity_resident_created ON activity_log(resident_id, created_at)',
 ] as const;
 
 export const DROP_SCHEMA_STATEMENTS = [
   'DROP TABLE IF EXISTS activity_log',
+  'DROP TABLE IF EXISTS briefing_packs',
   'DROP TABLE IF EXISTS reconciliation_flags',
   'DROP TABLE IF EXISTS reconciliation_runs',
   'DROP TABLE IF EXISTS interaction_rules',

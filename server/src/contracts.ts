@@ -547,6 +547,74 @@ export const ResidentCaseFileSchema = z
   })
   .strict();
 
+export const BriefingCitationSchema = z
+  .object({
+    documentId: z.string().min(1),
+    claimId: z.string().min(1).nullable(),
+  })
+  .strict();
+
+export const BriefingItemSchema = z
+  .object({
+    text: z.string().min(1),
+    citations: z.array(BriefingCitationSchema).min(1),
+  })
+  .strict();
+
+export const BriefingDisciplineSectionSchema = z
+  .object({
+    discipline: DisciplineSchema.nullable(),
+    items: z.array(BriefingItemSchema),
+  })
+  .strict();
+
+export const BriefingSourceSchema = z
+  .object({
+    documentId: z.string().min(1),
+    filename: z.string().min(1),
+    discipline: DisciplineSchema.nullable(),
+    providerAsWritten: z.string().nullable(),
+    documentDateAsWritten: z.string().nullable(),
+    confirmedAt: z.string().datetime(),
+  })
+  .strict();
+
+export const BriefingPackSnapshotSchema = z
+  .object({
+    resident: z.object({
+      id: z.string().min(1),
+      displayName: z.string().min(1),
+      roomLabel: z.string().min(1),
+      nextConferenceAt: z.string().datetime().nullable(),
+    }),
+    generatedAt: z.string().datetime(),
+    summaryNotice: z.string().min(1),
+    inputDocumentIds: z.array(z.string().min(1)).min(1),
+    reconciliationRunId: z.string().min(1).nullable(),
+    changesSincePreviousConference: z.object({
+      sinceLabel: z.string().min(1),
+      items: z.array(BriefingItemSchema),
+    }),
+    disciplineSections: z.array(BriefingDisciplineSectionSchema),
+    documentedMedicines: z.array(BriefingItemSchema),
+    openSignals: z.array(ReconciliationFlagSchema),
+    overdueAndUpcomingActions: z.array(BriefingItemSchema),
+    questionsForTeam: z.array(BriefingItemSchema),
+    sources: z.array(BriefingSourceSchema).min(1),
+  })
+  .strict();
+
+export const BriefingPackSchema = z
+  .object({
+    id: z.string().min(1),
+    residentId: z.string().min(1),
+    createdByActorId: z.string().min(1),
+    snapshot: BriefingPackSnapshotSchema,
+    pdfUrl: z.string().min(1),
+    createdAt: z.string().datetime(),
+  })
+  .strict();
+
 export const ApiErrorSchema = z
   .object({
     error: z
@@ -580,6 +648,10 @@ export type DemoActor = z.infer<typeof DemoActorSchema>;
 export type Resident = z.infer<typeof ResidentSchema>;
 export type CaseFileEntry = z.infer<typeof CaseFileEntrySchema>;
 export type ResidentCaseFile = z.infer<typeof ResidentCaseFileSchema>;
+export type BriefingCitation = z.infer<typeof BriefingCitationSchema>;
+export type BriefingItem = z.infer<typeof BriefingItemSchema>;
+export type BriefingPackSnapshot = z.infer<typeof BriefingPackSnapshotSchema>;
+export type BriefingPack = z.infer<typeof BriefingPackSchema>;
 export type DocumentMetadata = z.infer<typeof DocumentMetadataSchema>;
 export type IngestDocumentFields = z.infer<typeof IngestDocumentFieldsSchema>;
 export type DocumentDraft = z.infer<typeof DocumentDraftSchema>;

@@ -2,6 +2,7 @@ import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 
+import BriefingPackScreen from '../screens/BriefingPackScreen';
 import CaseHomeScreen from '../screens/CaseHomeScreen';
 import CaseListScreen from '../screens/CaseListScreen';
 import DocumentReviewScreen from '../screens/DocumentReviewScreen';
@@ -25,6 +26,10 @@ type RootStackParamList = {
   DocumentTranslation: {
     residentId: string;
     documentId: string;
+  };
+  BriefingPack: {
+    residentId: string;
+    packId: string;
   };
 };
 
@@ -73,6 +78,27 @@ export default function RootNavigator({
               onAddDocument={() =>
                 navigation.navigate('UploadDocument', { residentId: route.params.residentId })
               }
+              onOpenDocument={(documentId) =>
+                navigation.navigate('DocumentTranslation', {
+                  residentId: route.params.residentId,
+                  documentId,
+                })
+              }
+              onOpenBriefingPack={(packId) =>
+                navigation.navigate('BriefingPack', {
+                  residentId: route.params.residentId,
+                  packId,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="BriefingPack">
+          {({ navigation, route }) => (
+            <BriefingPackScreen
+              actorId={session.actorId}
+              packId={route.params.packId}
+              onBack={() => navigation.goBack()}
               onOpenDocument={(documentId) =>
                 navigation.navigate('DocumentTranslation', {
                   residentId: route.params.residentId,

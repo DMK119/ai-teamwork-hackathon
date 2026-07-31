@@ -12,16 +12,19 @@ import {
 
 import {
   apiErrorMessage,
+  fetchBriefingPacks,
   fetchCaseFile,
   fetchDocuments,
   fetchResident,
   fetchResidentSummary,
+  generateBriefingPack,
   runReconciliation,
   updateReconciliationFlag,
 } from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
+  BriefingPack,
   CaseFileEntry,
   ConfirmedDocument,
   Discipline,
@@ -96,6 +99,7 @@ export default function CaseHomeScreen({
   onBack,
   onAddDocument,
   onOpenDocument,
+  onOpenBriefingPack,
 }: {
   residentId: string;
   actorId: string;
@@ -103,16 +107,20 @@ export default function CaseHomeScreen({
   onBack: () => void;
   onAddDocument: () => void;
   onOpenDocument: (documentId: string) => void;
+  onOpenBriefingPack: (packId: string) => void;
 }) {
   const [resident, setResident] = useState<Resident | null>(null);
   const [documents, setDocuments] = useState<ConfirmedDocument[]>([]);
   const [caseFile, setCaseFile] = useState<ResidentCaseFile | null>(null);
   const [summary, setSummary] = useState<ResidentSummary | null>(null);
+  const [briefingPacks, setBriefingPacks] = useState<BriefingPack[]>([]);
   const [disciplineFilter, setDisciplineFilter] = useState<Discipline | 'all'>('all');
   const [error, setError] = useState(false);
   const [reconciliationError, setReconciliationError] = useState<string | null>(null);
   const [reconciling, setReconciling] = useState(false);
   const [updatingFlagId, setUpdatingFlagId] = useState<string | null>(null);
+  const [generatingBriefing, setGeneratingBriefing] = useState(false);
+  const [briefingError, setBriefingError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(false);
@@ -122,13 +130,23 @@ export default function CaseHomeScreen({
       fetchDocuments(residentId, actorId),
       fetchCaseFile(residentId, actorId),
       fetchResidentSummary(residentId, actorId),
+      fetchBriefingPacks(residentId, actorId),
     ])
-      .then(([loadedResident, loadedDocuments, loadedCaseFile, loadedSummary]) => {
-        setResident(loadedResident);
-        setDocuments(loadedDocuments);
-        setCaseFile(loadedCaseFile);
-        setSummary(loadedSummary);
-      })
+      .then(
+        ([
+          loadedResident,
+          loadedDocuments,
+          loadedCaseFile,
+          loadedSummary,
+          loadedBriefingPacks,
+        ]) => {
+          setResident(loadedResident);
+          setDocuments(loadedDocuments);
+          setCaseFile(loadedCaseFile);
+          setSummary(loadedSummary);
+          setBriefingPacks(loadedBriefingPacks);
+        }
+      )
       .catch(() => setError(true));
   }, [actorId, residentId]);
 
@@ -181,6 +199,28 @@ export default function CaseHomeScreen({
       );
     } finally {
       setUpdatingFlagId(null);
+    }
+  };
+
+  const createBriefing = async () => {
+    setGeneratingBriefing(true);
+    setBriefingError(null);
+    try {
+      const briefingPack = await generateBriefingPack(residentId, actorId);
+      setBriefingPacks((current) => [
+        briefingPack,
+        ...current.filter((item) => item.id !== briefingPack.id),
+      ]);
+      onOpenBriefingPack(briefingPack.id);
+    } catch (requestError) {
+      setBriefingError(
+        apiErrorMessage(
+          requestError,
+          'The care-conference briefing pack could not be generated.'
+        )
+      );
+    } finally {
+      setGeneratingBriefing(false);
     }
   };
 
@@ -605,6 +645,85 @@ export default function CaseHomeScreen({
                   </View>
                 ) : null}
               </View>
+
+              <View style={styles.section}>
+                <View style={styles.sectionHeading}>
+                  <View style={styles.sectionCopy}>
+                    <Text accessibilityRole="header" style={typography.subtitle}>
+                      Care-conference briefing pack
+                    </Text>
+                    <Text style={styles.sectionDescription}>
+                      Save a fixed, source-backed snapshot for the coordinator. Later captures do
+                      not silently change an existing pack.
+                    </Text>
+                  </View>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={
+                      summary?.reconciliationStatus !== 'complete' || generatingBriefing
+                    }
+                    onPress={createBriefing}
+                    style={[
+                      styles.addButton,
+                      (summary?.reconciliationStatus !== 'complete' ||
+                        generatingBriefing) &&
+                        styles.disabledButton,
+                    ]}
+                    testID="generate-briefing-pack"
+                  >
+                    {generatingBriefing ? (
+                      <ActivityIndicator color={colors.primaryText} />
+                    ) : (
+                      <Text style={styles.addButtonText}>Generate briefing pack</Text>
+                    )}
+                  </Pressable>
+                </View>
+                {summary?.reconciliationStatus !== 'complete' ? (
+                  <Text style={styles.reviewMeaning}>
+                    Compare the current confirmed records before generating a pack.
+                  </Text>
+                ) : null}
+                {briefingError ? (
+                  <View accessibilityLiveRegion="polite" style={styles.reconciliationError}>
+                    <Text style={styles.errorText}>{briefingError}</Text>
+                  </View>
+                ) : null}
+                {briefingPacks.length === 0 ? (
+                  <View style={styles.noSignals}>
+                    <Text style={styles.emptyTitle}>No saved briefing pack yet</Text>
+                    <Text style={styles.emptyText}>
+                      Generate one when the confirmed record comparison is current.
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.itemList}>
+                    {briefingPacks.map((pack, index) => (
+                      <Pressable
+                        accessibilityRole="button"
+                        key={pack.id}
+                        onPress={() => onOpenBriefingPack(pack.id)}
+                        style={styles.briefingCard}
+                        testID={`briefing-pack-${pack.id}`}
+                      >
+                        <Text style={styles.categoryLabel}>
+                          {index === 0 ? 'LATEST SAVED PACK' : 'SAVED PACK'}
+                        </Text>
+                        <Text style={styles.briefingTitle}>
+                          {new Intl.DateTimeFormat('en-AU', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          }).format(new Date(pack.createdAt))}
+                        </Text>
+                        <Text style={styles.documentClaims}>
+                          {pack.snapshot.inputDocumentIds.length} confirmed sources ·{' '}
+                          {pack.snapshot.openSignals.length} open signals
+                        </Text>
+                        <Text style={styles.openDocument}>Open saved snapshot →</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
             </>
           ) : null}
         </View>
@@ -1005,6 +1124,21 @@ const styles = StyleSheet.create({
   checklistText: {
     ...typography.body,
     fontWeight: '700',
+  },
+  itemList: {
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  briefingCard: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    padding: spacing.md,
+  },
+  briefingTitle: {
+    ...typography.subtitle,
+    marginTop: spacing.xs,
   },
   emptyState: {
     backgroundColor: colors.background,

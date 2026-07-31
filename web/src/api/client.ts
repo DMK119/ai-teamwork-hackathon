@@ -3,6 +3,9 @@ import axios from 'axios';
 import type {
   ActorsResponse,
   ApiErrorResponse,
+  BriefingPack,
+  BriefingPackResponse,
+  BriefingPacksResponse,
   CaptureContext,
   CaptureKind,
   CaseFileResponse,
@@ -116,6 +119,53 @@ export async function updateReconciliationFlag(
     { status },
     actorConfig(actorId)
   );
+}
+
+export async function fetchBriefingPacks(
+  residentId: string,
+  actorId: string
+): Promise<BriefingPack[]> {
+  const { data } = await api.get<BriefingPacksResponse>(
+    `/api/residents/${residentId}/briefing-packs`,
+    actorConfig(actorId)
+  );
+  return data.briefingPacks;
+}
+
+export async function generateBriefingPack(
+  residentId: string,
+  actorId: string
+): Promise<BriefingPack> {
+  const { data } = await api.post<BriefingPackResponse>(
+    `/api/residents/${residentId}/briefing-packs`,
+    {},
+    actorConfig(actorId)
+  );
+  return data.briefingPack;
+}
+
+export async function fetchBriefingPack(
+  packId: string,
+  actorId: string
+): Promise<BriefingPack> {
+  const { data } = await api.get<BriefingPackResponse>(
+    `/api/briefing-packs/${packId}`,
+    actorConfig(actorId)
+  );
+  return data.briefingPack;
+}
+
+export async function openBriefingPackPdf(
+  pdfUrl: string,
+  actorId: string
+): Promise<void> {
+  const response = await api.get<Blob>(pdfUrl, {
+    ...actorConfig(actorId),
+    responseType: 'blob',
+  });
+  const objectUrl = URL.createObjectURL(response.data);
+  window.open(objectUrl, '_blank', 'noopener,noreferrer');
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }
 
 export async function fetchDocument(

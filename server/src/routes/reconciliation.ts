@@ -12,6 +12,7 @@ import {
   UpdateReconciliationFlagSchema,
   type InteractionRule,
   type ReconciliationFlag,
+  type ResidentSummary,
 } from '../contracts';
 import { requireDemoActor, requireResidentAccess } from '../http/demoAccess';
 import { sendApiError } from '../http/errors';
@@ -207,6 +208,34 @@ function hasUnresolvedUncertainDraft(database: DatabaseSync, residentId: string)
   });
 }
 
+export function buildResidentSummary(
+  database: DatabaseSync,
+  residentId: string
+): ResidentSummary {
+  const documents = getConfirmedDocuments(database, residentId);
+  const latestRun = getLatestRun(database, residentId);
+  const flags = latestRun ? getRunFlags(database, latestRun.id) : [];
+  const currentDocumentIds = documents.map((document) => document.id).sort();
+  const inputDocumentIds = latestRun
+    ? parseStringArray(latestRun.input_document_ids_json).sort()
+    : [];
+  const isStale =
+    latestRun !== null &&
+    (inputDocumentIds.length !== currentDocumentIds.length ||
+      inputDocumentIds.some((id, index) => id !== currentDocumentIds[index]));
+
+  return ResidentSummarySchema.parse({
+    residentId,
+    reconciliationStatus: latestRun ? (isStale ? 'stale' : 'complete') : 'not_run',
+    latestRunId: latestRun?.id ?? null,
+    evaluationDate: latestRun?.evaluation_date ?? null,
+    inputDocumentIds,
+    documentedMedications: buildDocumentedMedications(documents),
+    checklistItems: buildChecklistItems(documents, flags),
+    flags,
+  });
+}
+
 export function createReconciliationRouter(
   database: DatabaseSync,
   config: AppConfig,
@@ -353,30 +382,7 @@ export function createReconciliationRouter(
     if (!actor) return;
     const { residentId } = request.params;
     if (!requireResidentAccess(database, actor.id, residentId, response)) return;
-    const documents = getConfirmedDocuments(database, residentId);
-    const latestRun = getLatestRun(database, residentId);
-    const flags = latestRun ? getRunFlags(database, latestRun.id) : [];
-    const currentDocumentIds = documents.map((document) => document.id).sort();
-    const inputDocumentIds = latestRun
-      ? parseStringArray(latestRun.input_document_ids_json).sort()
-      : [];
-    const isStale =
-      latestRun !== null &&
-      (inputDocumentIds.length !== currentDocumentIds.length ||
-        inputDocumentIds.some((id, index) => id !== currentDocumentIds[index]));
-
-    return response.json({
-      summary: ResidentSummarySchema.parse({
-        residentId,
-        reconciliationStatus: latestRun ? (isStale ? 'stale' : 'complete') : 'not_run',
-        latestRunId: latestRun?.id ?? null,
-        evaluationDate: latestRun?.evaluation_date ?? null,
-        inputDocumentIds,
-        documentedMedications: buildDocumentedMedications(documents),
-        checklistItems: buildChecklistItems(documents, flags),
-        flags,
-      }),
-    });
+    return response.json({ summary: buildResidentSummary(database, residentId) });
   });
 
   return router;

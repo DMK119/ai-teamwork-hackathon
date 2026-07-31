@@ -433,3 +433,63 @@ export interface ResidentSummaryResponse {
 export interface ReconciliationResponse {
   reconciliation: ReconciliationRun;
 }
+
+export interface BriefingCitation {
+  documentId: string;
+  claimId: string | null;
+}
+
+export interface BriefingItem {
+  text: string;
+  citations: BriefingCitation[];
+}
+
+export interface BriefingPackSnapshot {
+  resident: {
+    id: string;
+    displayName: string;
+    roomLabel: string;
+    nextConferenceAt: string | null;
+  };
+  generatedAt: string;
+  summaryNotice: string;
+  inputDocumentIds: string[];
+  reconciliationRunId: string | null;
+  changesSincePreviousConference: {
+    sinceLabel: string;
+    items: BriefingItem[];
+  };
+  disciplineSections: Array<{
+    discipline: Discipline | null;
+    items: BriefingItem[];
+  }>;
+  documentedMedicines: BriefingItem[];
+  openSignals: ReconciliationFlag[];
+  overdueAndUpcomingActions: BriefingItem[];
+  questionsForTeam: BriefingItem[];
+  sources: Array<{
+    documentId: string;
+    filename: string;
+    discipline: Discipline | null;
+    providerAsWritten: string | null;
+    documentDateAsWritten: string | null;
+    confirmedAt: string;
+  }>;
+}
+
+export interface BriefingPack {
+  id: string;
+  residentId: string;
+  createdByActorId: string;
+  snapshot: BriefingPackSnapshot;
+  pdfUrl: string;
+  createdAt: string;
+}
+
+export interface BriefingPackResponse {
+  briefingPack: BriefingPack;
+}
+
+export interface BriefingPacksResponse {
+  briefingPacks: BriefingPack[];
+}
