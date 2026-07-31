@@ -178,11 +178,11 @@ Agent chat is a stretch feature. It should not displace the deterministic reconc
 Keep the current web-first architecture:
 
 ```text
-Expo + React Native Web
+Expo + React Native Web (TypeScript)
         |
         | HTTPS/JSON + multipart uploads
         v
-Node.js + Express
+Node.js + Express (TypeScript)
         |
         +-- SQLite for hackathon state
         +-- local source-file storage
@@ -695,16 +695,16 @@ Production requirements, not hackathon claims:
 
 | Current code | Reuse |
 |---|---|
-| `web/src/api/client.js` | Multipart web upload and API client |
-| `web/src/screens/specialist/UploadScreen.js` | Document/photo capture shell |
-| `web/src/screens/specialist/ConfirmDraftScreen.js` | Human-in-the-loop review pattern |
-| `web/src/screens/nurse/ResidentDetailScreen.js` | Citation parsing and reconciliation layout starting point |
-| `web/src/screens/family/ResidentDetailScreen.js` | Plain-language summary layout starting point |
-| `server/src/routes/upload.js` | File storage and media routing |
-| `server/src/lib/textExtract.js` | Direct PDF/DOCX extraction |
-| `server/src/lib/mistral.js` | OCR, vision, structured output and summary wrapper |
-| `server/src/routes/reports.js` | Cross-document aggregation pattern |
-| `server/src/db.js` | SQLite bootstrap |
+| `web/src/api/client.ts` | Multipart web upload and API client |
+| `web/src/screens/specialist/UploadScreen.tsx` | Document/photo capture shell |
+| `web/src/screens/specialist/ConfirmDraftScreen.tsx` | Human-in-the-loop review pattern |
+| `web/src/screens/nurse/ResidentDetailScreen.tsx` | Citation parsing and reconciliation layout starting point |
+| `web/src/screens/family/ResidentDetailScreen.tsx` | Plain-language summary layout starting point |
+| `server/src/routes/upload.ts` | File storage and media routing |
+| `server/src/lib/textExtract.ts` | Direct PDF/DOCX extraction |
+| `server/src/lib/mistral.ts` | OCR, vision, structured output and summary wrapper |
+| `server/src/routes/reports.ts` | Cross-document aggregation pattern |
+| `server/src/db.ts` | SQLite bootstrap |
 
 ### Replace or retire
 

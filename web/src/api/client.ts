@@ -1,5 +1,14 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
+import type {
+  ActivityEntry,
+  ConfirmNoteInput,
+  Discipline,
+  Note,
+  Report,
+  Resident,
+  UploadDraft,
+} from '../types';
 
 // If you're opening this from a different device than the one running the
 // server (e.g. a phone's browser), "localhost" would point at that device
@@ -12,24 +21,43 @@ export const api = axios.create({
   timeout: 30000,
 });
 
-export async function fetchResidents() {
+export async function fetchResidents(): Promise<Resident[]> {
   const { data } = await api.get('/api/residents');
   return data;
 }
 
-export async function fetchResidentNotes(residentId, { familyVisibleOnly } = {}) {
+export async function fetchResidentNotes(
+  residentId: string,
+  { familyVisibleOnly }: { familyVisibleOnly?: boolean } = {}
+): Promise<Note[]> {
   const { data } = await api.get(`/api/residents/${residentId}/notes`, {
     params: familyVisibleOnly ? { familyVisibleOnly: 'true' } : {},
   });
   return data;
 }
 
-export async function fetchActivityLog(residentId) {
+export async function fetchActivityLog(residentId: string): Promise<ActivityEntry[]> {
   const { data } = await api.get(`/api/residents/${residentId}/activity`);
   return data;
 }
 
-export async function uploadObservation({ fileUri, fileName, mimeType, residentId, specialistId, discipline, mediaType }) {
+export async function uploadObservation({
+  fileUri,
+  fileName,
+  mimeType,
+  residentId,
+  specialistId,
+  discipline,
+  mediaType,
+}: {
+  fileUri: string;
+  fileName: string;
+  mimeType: string;
+  residentId: string;
+  specialistId: string;
+  discipline: Discipline;
+  mediaType: string;
+}): Promise<UploadDraft> {
   const form = new FormData();
 
   if (Platform.OS === 'web') {
@@ -40,7 +68,7 @@ export async function uploadObservation({ fileUri, fileName, mimeType, residentI
     const blob = await (await fetch(fileUri)).blob();
     form.append('file', blob, fileName);
   } else {
-    form.append('file', { uri: fileUri, name: fileName, type: mimeType });
+    form.append('file', { uri: fileUri, name: fileName, type: mimeType } as any);
   }
 
   form.append('residentId', residentId);
@@ -56,27 +84,27 @@ export async function uploadObservation({ fileUri, fileName, mimeType, residentI
   return data;
 }
 
-export async function confirmNote(draft) {
+export async function confirmNote(draft: ConfirmNoteInput): Promise<{ noteId: string }> {
   const { data } = await api.post('/api/notes/confirm', draft);
   return data;
 }
 
-export async function fetchNurseReport(residentId) {
+export async function fetchNurseReport(residentId: string): Promise<Report> {
   const { data } = await api.get(`/api/report/nurse/${residentId}`);
   return data;
 }
 
-export async function fetchFamilyReport(residentId) {
+export async function fetchFamilyReport(residentId: string): Promise<Report> {
   const { data } = await api.get(`/api/report/family/${residentId}`);
   return data;
 }
 
-export async function askNurseAgent(residentId, message) {
+export async function askNurseAgent(residentId: string, message: string): Promise<string> {
   const { data } = await api.post('/api/agent/nurse', { residentId, message });
   return data.reply;
 }
 
-export async function askFamilyAgent(residentId, message) {
+export async function askFamilyAgent(residentId: string, message: string): Promise<string> {
   const { data } = await api.post('/api/agent/family', { residentId, message });
   return data.reply;
 }

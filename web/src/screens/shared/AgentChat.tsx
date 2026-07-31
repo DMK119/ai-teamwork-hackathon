@@ -2,10 +2,22 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, Pressable, StyleSheet, FlatList, ActivityIndicator, KeyboardAvoidingView, Platform } from 'react-native';
 import { colors, spacing, typography, touchTarget } from '../../theme';
 
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+interface AgentChatProps {
+  title: string;
+  warm?: boolean;
+  askFn: (message: string) => Promise<string>;
+  placeholder: string;
+}
+
 // Shared chat UI for both Nurse Agent and Family Agent - only the persona,
-// tool scope, and tone differ server-side (see server/src/routes/agents.js).
-export default function AgentChat({ title, warm, askFn, placeholder }) {
-  const [messages, setMessages] = useState([]);
+// tool scope, and tone differ server-side (see server/src/routes/agents.ts).
+export default function AgentChat({ title, warm, askFn, placeholder }: AgentChatProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -18,7 +30,7 @@ export default function AgentChat({ title, warm, askFn, placeholder }) {
     try {
       const reply = await askFn(text);
       setMessages((prev) => [...prev, { role: 'assistant', content: reply }]);
-    } catch (err) {
+    } catch (err: any) {
       setMessages((prev) => [...prev, { role: 'assistant', content: `Sorry, something went wrong: ${err.message}` }]);
     } finally {
       setBusy(false);
@@ -32,7 +44,7 @@ export default function AgentChat({ title, warm, askFn, placeholder }) {
       keyboardVerticalOffset={80}
     >
       <Text style={[typography.subtitle, { paddingHorizontal: spacing.md, paddingTop: spacing.md }]}>{title}</Text>
-      <FlatList
+      <FlatList<ChatMessage>
         style={styles.list}
         contentContainerStyle={{ padding: spacing.md }}
         data={messages}

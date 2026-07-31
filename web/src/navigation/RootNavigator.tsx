@@ -11,10 +11,38 @@ import UploadScreen from '../screens/specialist/UploadScreen';
 import ConfirmDraftScreen from '../screens/specialist/ConfirmDraftScreen';
 import NurseResidentDetailScreen from '../screens/nurse/ResidentDetailScreen';
 import FamilyResidentDetailScreen from '../screens/family/ResidentDetailScreen';
+import type { Role, UploadDraft } from '../types';
 
-const Stack = createNativeStackNavigator();
+type RootStackParamList = {
+  ResidentList: {
+    nextScreen: string;
+    role: Role;
+  };
+  Upload: {
+    residentId: string;
+    residentName: string;
+  };
+  ConfirmDraft: {
+    draft: UploadDraft;
+    residentId: string;
+    residentName: string;
+  };
+  ResidentDetail: {
+    residentId: string;
+    residentName: string;
+  };
+  ActivityLog: {
+    residentId: string;
+  };
+};
 
-function LogoutButton({ onLogout }) {
+const Stack = createNativeStackNavigator<RootStackParamList>();
+
+interface LogoutProps {
+  onLogout: () => void;
+}
+
+function LogoutButton({ onLogout }: LogoutProps) {
   return (
     <Pressable onPress={onLogout} hitSlop={12}>
       <Text style={{ color: colors.primary, fontWeight: '600' }}>Switch role</Text>
@@ -22,7 +50,7 @@ function LogoutButton({ onLogout }) {
   );
 }
 
-function SpecialistStack({ onLogout }) {
+function SpecialistStack({ onLogout }: LogoutProps) {
   return (
     <Stack.Navigator screenOptions={{ headerShown: true }}>
       <Stack.Screen
@@ -37,7 +65,7 @@ function SpecialistStack({ onLogout }) {
   );
 }
 
-function NurseStack({ onLogout }) {
+function NurseStack({ onLogout }: LogoutProps) {
   return (
     <Stack.Navigator screenOptions={{ headerShown: true }}>
       <Stack.Screen
@@ -56,7 +84,7 @@ function NurseStack({ onLogout }) {
   );
 }
 
-function FamilyStack({ onLogout }) {
+function FamilyStack({ onLogout }: LogoutProps) {
   return (
     <Stack.Navigator screenOptions={{ headerShown: true }}>
       <Stack.Screen
@@ -74,13 +102,19 @@ function FamilyStack({ onLogout }) {
   );
 }
 
-const ROLE_STACKS = {
+const ROLE_STACKS: Record<Role, React.ComponentType<LogoutProps>> = {
   specialist: SpecialistStack,
   nurse: NurseStack,
   family: FamilyStack,
 };
 
-export default function RootNavigator({ role, onLogin, onLogout }) {
+interface RootNavigatorProps {
+  role: Role | null;
+  onLogin: (role: Role) => void;
+  onLogout: () => void;
+}
+
+export default function RootNavigator({ role, onLogin, onLogout }: RootNavigatorProps) {
   const RoleStack = role ? ROLE_STACKS[role] : null;
 
   return (

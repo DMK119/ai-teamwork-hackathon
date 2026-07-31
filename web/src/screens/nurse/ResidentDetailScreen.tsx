@@ -5,9 +5,18 @@ import AgentChat from '../shared/AgentChat';
 import { fetchNurseReport, askNurseAgent } from '../../api/client';
 import { api } from '../../api/client';
 import { colors, spacing, typography, touchTarget } from '../../theme';
+import type { Note, Report } from '../../types';
 
 // Renders [note:ID] citations from the summary as tappable "view source" chips.
-function SummaryWithCitations({ text, notes, onOpenSource }) {
+function SummaryWithCitations({
+  text,
+  notes,
+  onOpenSource,
+}: {
+  text: string;
+  notes: Note[];
+  onOpenSource: (note: Note | undefined) => void;
+}) {
   const parts = text.split(/(\[note:[a-zA-Z0-9-]+\])/g);
   return (
     <Text style={typography.body}>
@@ -25,9 +34,22 @@ function SummaryWithCitations({ text, notes, onOpenSource }) {
   );
 }
 
-export default function NurseResidentDetailScreen({ route, navigation }) {
+interface NurseResidentDetailScreenProps {
+  route: {
+    params: {
+      residentId: string;
+      residentName: string;
+    };
+  };
+  navigation: any;
+}
+
+export default function NurseResidentDetailScreen({
+  route,
+  navigation,
+}: NurseResidentDetailScreenProps) {
   const { residentId, residentName } = route.params;
-  const [report, setReport] = useState(null);
+  const [report, setReport] = useState<Report | null>(null);
   const [tab, setTab] = useState('summary');
 
   const load = useCallback(() => {
@@ -37,7 +59,7 @@ export default function NurseResidentDetailScreen({ route, navigation }) {
 
   useEffect(load, [load]);
 
-  const openSource = (note) => {
+  const openSource = (note: Note | undefined) => {
     if (!note?.sourceFileUrl) return;
     Linking.openURL(`${api.defaults.baseURL}${note.sourceFileUrl}`);
   };

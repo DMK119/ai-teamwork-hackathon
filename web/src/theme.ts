@@ -1,6 +1,8 @@
 // Clean, calm, high-contrast - built for aged care/clinical use.
 // Large touch targets, minimal clutter, per implementation-plan.md Section 7.
 
+import type { TextStyle, ViewStyle } from 'react-native';
+
 export const colors = {
   background: '#F4F6F5',
   surface: '#FFFFFF',
@@ -22,11 +24,11 @@ export const spacing = {
   xl: 32,
 };
 
-export const typography = {
+export const typography: Record<'title' | 'subtitle' | 'body' | 'caption', TextStyle> = {
   title: { fontSize: 24, fontWeight: '700', color: colors.text },
   subtitle: { fontSize: 18, fontWeight: '600', color: colors.text },
   body: { fontSize: 16, color: colors.text, lineHeight: 22 },
   caption: { fontSize: 13, color: colors.muted },
 };
 
-export const touchTarget = { minHeight: 52 };
+export const touchTarget: ViewStyle = { minHeight: 52 };

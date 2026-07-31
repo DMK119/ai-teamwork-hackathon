@@ -7,8 +7,11 @@ import { RoleBanner } from '../shared/SecurityComponents';
 import { uploadObservation } from '../../api/client';
 import { MOCK_USERS, DISCIPLINES } from '../../mock/mockData';
 import { colors, spacing, typography, touchTarget } from '../../theme';
+import type { Discipline } from '../../types';
 
-const CAPTURE_TYPES = [
+type MediaType = 'photo' | 'pdf' | 'docx' | 'audio' | 'video';
+
+const CAPTURE_TYPES: Array<{ key: MediaType; label: string; hint: string }> = [
   { key: 'photo', label: 'Photo', hint: 'Handover note, med chart, whiteboard' },
   { key: 'pdf', label: 'Document (PDF)', hint: 'Scanned or digital PDF' },
   { key: 'docx', label: 'Document (DOCX)', hint: 'Word document' },
@@ -16,14 +19,31 @@ const CAPTURE_TYPES = [
   { key: 'video', label: 'Video / whiteboard scan', hint: 'Coming soon' },
 ];
 
-export default function UploadScreen({ route, navigation }) {
+interface UploadScreenProps {
+  route: {
+    params: {
+      residentId: string;
+      residentName: string;
+    };
+  };
+  navigation: any;
+}
+
+interface SelectedFile {
+  uri: string;
+  name: string;
+  mimeType: string;
+  mediaType: MediaType;
+}
+
+export default function UploadScreen({ route, navigation }: UploadScreenProps) {
   const { residentId, residentName } = route.params;
-  const [discipline, setDiscipline] = useState(DISCIPLINES[0]);
+  const [discipline, setDiscipline] = useState<Discipline>(DISCIPLINES[0]);
   const [busy, setBusy] = useState(false);
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(audioRecorder);
 
-  const submit = async ({ uri, name, mimeType, mediaType }) => {
+  const submit = async ({ uri, name, mimeType, mediaType }: SelectedFile) => {
     setBusy(true);
     try {
       const draft = await uploadObservation({
@@ -36,7 +56,7 @@ export default function UploadScreen({ route, navigation }) {
         mediaType,
       });
       navigation.navigate('ConfirmDraft', { draft, residentId, residentName });
-    } catch (err) {
+    } catch (err: any) {
       Alert.alert('Upload failed', err.response?.data?.error || err.message);
     } finally {
       setBusy(false);
@@ -59,12 +79,12 @@ export default function UploadScreen({ route, navigation }) {
       if (result.canceled) return;
       const asset = result.assets[0];
       submit({ uri: asset.uri, name: asset.fileName || 'photo.jpg', mimeType: 'image/jpeg', mediaType: 'photo' });
-    } catch (err) {
+    } catch (err: any) {
       Alert.alert('Could not capture photo', err.message);
     }
   };
 
-  const handleDocument = async (mediaType) => {
+  const handleDocument = async (mediaType: 'pdf' | 'docx') => {
     try {
       const types = mediaType === 'pdf' ? ['application/pdf'] : [
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -72,8 +92,8 @@ export default function UploadScreen({ route, navigation }) {
       const result = await DocumentPicker.getDocumentAsync({ type: types });
       if (result.canceled) return;
       const asset = result.assets[0];
-      submit({ uri: asset.uri, name: asset.name, mimeType: asset.mimeType, mediaType });
-    } catch (err) {
+      submit({ uri: asset.uri, name: asset.name, mimeType: asset.mimeType as string, mediaType });
+    } catch (err: any) {
       Alert.alert('Could not open document', err.message);
     }
   };
@@ -85,7 +105,7 @@ export default function UploadScreen({ route, navigation }) {
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await audioRecorder.prepareToRecordAsync();
       audioRecorder.record();
-    } catch (err) {
+    } catch (err: any) {
       Alert.alert('Could not start recording', err.message);
     }
   };
@@ -94,8 +114,8 @@ export default function UploadScreen({ route, navigation }) {
     try {
       await audioRecorder.stop();
       const uri = audioRecorder.uri;
-      submit({ uri, name: 'voice-note.m4a', mimeType: 'audio/m4a', mediaType: 'audio' });
-    } catch (err) {
+      submit({ uri: uri as string, name: 'voice-note.m4a', mimeType: 'audio/m4a', mediaType: 'audio' });
+    } catch (err: any) {
       Alert.alert('Could not save recording', err.message);
     }
   };

@@ -3,14 +3,30 @@ import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Switch, Alert
 import { confirmNote } from '../../api/client';
 import { MOCK_USERS } from '../../mock/mockData';
 import { colors, spacing, typography, touchTarget } from '../../theme';
+import type { UploadDraft } from '../../types';
 
-const CONFIDENCE_COLOR = { high: '#1F5E4B', medium: '#8A6D00', low: '#B3261E' };
+const CONFIDENCE_COLOR: Record<UploadDraft['confidence'], string> = {
+  high: '#1F5E4B',
+  medium: '#8A6D00',
+  low: '#B3261E',
+};
 
 // This screen is the human-in-the-loop checkpoint: nothing the AI extracted
 // is written to the resident's record until the specialist reviews and
 // confirms it here - the actual liability/provenance answer for judges
 // (implementation-plan.md Section 5).
-export default function ConfirmDraftScreen({ route, navigation }) {
+interface ConfirmDraftScreenProps {
+  route: {
+    params: {
+      draft: UploadDraft;
+      residentId: string;
+      residentName: string;
+    };
+  };
+  navigation: any;
+}
+
+export default function ConfirmDraftScreen({ route, navigation }: ConfirmDraftScreenProps) {
   const { draft, residentId, residentName } = route.params;
   const [summary, setSummary] = useState(draft.structuredDraft?.summary || '');
   const [observations, setObservations] = useState((draft.structuredDraft?.key_observations || []).join('\n'));
@@ -37,7 +53,7 @@ export default function ConfirmDraftScreen({ route, navigation }) {
       Alert.alert('Saved', `Observation added to ${residentName}'s record.`, [
         { text: 'OK', onPress: () => navigation.popToTop() },
       ]);
-    } catch (err) {
+    } catch (err: any) {
       Alert.alert('Save failed', err.response?.data?.error || err.message);
     } finally {
       setSaving(false);

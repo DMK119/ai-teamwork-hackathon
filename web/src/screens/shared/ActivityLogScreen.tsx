@@ -2,10 +2,19 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, FlatList, StyleSheet, ActivityIndicator } from 'react-native';
 import { fetchActivityLog } from '../../api/client';
 import { colors, spacing, typography } from '../../theme';
+import type { ActivityEntry } from '../../types';
 
-export default function ActivityLogScreen({ route }) {
+interface ActivityLogScreenProps {
+  route: {
+    params: {
+      residentId: string;
+    };
+  };
+}
+
+export default function ActivityLogScreen({ route }: ActivityLogScreenProps) {
   const { residentId } = route.params;
-  const [entries, setEntries] = useState(null);
+  const [entries, setEntries] = useState<ActivityEntry[] | null>(null);
 
   useEffect(() => {
     fetchActivityLog(residentId)
@@ -27,7 +36,7 @@ export default function ActivityLogScreen({ route }) {
         Who viewed or edited this resident's record, and when — an audit trail talking point for compliance
         (implementation-plan.md Section 5).
       </Text>
-      <FlatList
+      <FlatList<ActivityEntry>
         style={{ marginTop: spacing.md }}
         data={entries}
         keyExtractor={(item) => item.id}

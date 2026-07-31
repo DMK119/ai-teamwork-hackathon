@@ -4,13 +4,24 @@ import { fetchResidents } from '../../api/client';
 import { MOCK_RESIDENTS } from '../../mock/mockData';
 import { RoleBanner } from './SecurityComponents';
 import { colors, spacing, typography, touchTarget } from '../../theme';
+import type { Resident, Role } from '../../types';
 
 // Reused across all three role stacks (Specialist/Nurse/Family) - each
 // screen registration passes a different `nextScreen` initial param so
 // tapping a resident routes into that role's own next step.
-export default function ResidentListScreen({ navigation, route }) {
+interface ResidentListScreenProps {
+  navigation: any;
+  route: {
+    params: {
+      nextScreen: string;
+      role: Role;
+    };
+  };
+}
+
+export default function ResidentListScreen({ navigation, route }: ResidentListScreenProps) {
   const { nextScreen, role } = route.params;
-  const [residents, setResidents] = useState(null);
+  const [residents, setResidents] = useState<Resident[] | null>(null);
   const [query, setQuery] = useState('');
 
   useEffect(() => {
@@ -35,7 +46,7 @@ export default function ResidentListScreen({ navigation, route }) {
         {residents === null ? (
           <ActivityIndicator color={colors.primary} style={{ marginTop: spacing.lg }} />
         ) : (
-          <FlatList
+          <FlatList<Resident>
             style={{ marginTop: spacing.md }}
             data={filtered}
             keyExtractor={(item) => item.id}

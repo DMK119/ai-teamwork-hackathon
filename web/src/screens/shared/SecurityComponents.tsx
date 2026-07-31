@@ -5,14 +5,15 @@
 import React, { useState } from 'react';
 import { View, Text, StyleSheet, Modal, Pressable } from 'react-native';
 import { colors, spacing, typography, touchTarget } from '../../theme';
+import type { Role } from '../../types';
 
-const ROLE_LABELS = {
+const ROLE_LABELS: Record<Role, string> = {
   specialist: 'Specialist — upload access only',
   nurse: 'Registered Nurse / Coordinator — full clinical access',
   family: 'Family member — summary access only',
 };
 
-export function RoleBanner({ role }) {
+export function RoleBanner({ role }: { role: Role }) {
   return (
     <View style={styles.banner}>
       <Text style={styles.bannerText}>Viewing as: {ROLE_LABELS[role] || role}</Text>
@@ -28,7 +29,13 @@ export function EncryptionBadge() {
   );
 }
 
-export function ConsentGate({ visible, onAccept }) {
+export function ConsentGate({
+  visible,
+  onAccept,
+}: {
+  visible: boolean;
+  onAccept: () => void;
+}) {
   return (
     <Modal visible={visible} transparent animationType="fade">
       <View style={styles.modalOverlay}>

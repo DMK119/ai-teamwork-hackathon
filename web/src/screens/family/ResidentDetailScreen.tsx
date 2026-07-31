@@ -4,10 +4,20 @@ import { RoleBanner, EncryptionBadge, ConsentGate, useConsentGate } from '../sha
 import AgentChat from '../shared/AgentChat';
 import { fetchFamilyReport, askFamilyAgent } from '../../api/client';
 import { colors, spacing, typography, touchTarget } from '../../theme';
+import type { Report } from '../../types';
 
-export default function FamilyResidentDetailScreen({ route }) {
+interface FamilyResidentDetailScreenProps {
+  route: {
+    params: {
+      residentId: string;
+      residentName: string;
+    };
+  };
+}
+
+export default function FamilyResidentDetailScreen({ route }: FamilyResidentDetailScreenProps) {
   const { residentId, residentName } = route.params;
-  const [report, setReport] = useState(null);
+  const [report, setReport] = useState<Report | null>(null);
   const [tab, setTab] = useState('summary');
   const consent = useConsentGate();
 

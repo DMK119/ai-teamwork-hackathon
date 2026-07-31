@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, Modal, TextInput } from 'react-native';
 import { colors, spacing, typography, touchTarget } from '../theme';
+import type { Role } from '../types';
 
-const ROLES = [
+const ROLES: Array<{ key: Role; label: string; hint: string }> = [
   { key: 'specialist', label: 'Specialist', hint: 'RN, GP, physio, dietitian — upload observations' },
   { key: 'nurse', label: 'Nurse / Coordinator', hint: 'Prepare and run the case conference' },
   { key: 'family', label: 'Family', hint: 'Stay informed on your relative’s care' },
@@ -11,17 +12,21 @@ const ROLES = [
 // Mock login: no real auth. Role picker + a visual-only MFA step, per
 // implementation-plan.md Section 5 - it signals authentication awareness
 // without needing a real identity provider in a 24-hour build.
-export default function LoginScreen({ onLogin }) {
-  const [pendingRole, setPendingRole] = useState(null);
+interface LoginScreenProps {
+  onLogin: (role: Role) => void;
+}
+
+export default function LoginScreen({ onLogin }: LoginScreenProps) {
+  const [pendingRole, setPendingRole] = useState<Role | null>(null);
   const [code, setCode] = useState('');
 
-  const selectRole = (roleKey) => {
+  const selectRole = (roleKey: Role) => {
     setPendingRole(roleKey);
     setCode('');
   };
 
   const verify = () => {
-    onLogin(pendingRole);
+    onLogin(pendingRole!);
     setPendingRole(null);
   };
 

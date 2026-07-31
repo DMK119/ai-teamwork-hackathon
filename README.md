@@ -16,8 +16,8 @@ This runs as a **web app** (open it in any browser — desktop or mobile) rather
 
 ```
 implementation-plan.md   the full build/architecture doc
-server/                  Node/Express backend + Mistral integration
-web/                     Expo (React Native Web) app - Specialist/Nurse/Family roles, runs in a browser
+server/                  TypeScript Node/Express backend + Mistral integration
+web/                     TypeScript Expo (React Native Web) app - Specialist/Nurse/Family roles, runs in a browser
 ```
 
 ## Setup

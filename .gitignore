@@ -20,6 +20,7 @@ web/web-build/
 *.orig.*
 
 # server runtime data
+server/dist/
 server/uploads/*
 !server/uploads/.gitkeep
 server/data/*.sqlite
