@@ -9,9 +9,9 @@ node_modules/
 server/.env
 
 # expo
-mobile/.expo/
-mobile/dist/
-mobile/web-build/
+.expo/
+web/dist/
+web/web-build/
 *.jks
 *.p8
 *.p12

@@ -4,6 +4,8 @@ Companion to `problem-statement-mindmap.md`. This is the build plan for the resi
 
 Note on sourcing: Mistral model/endpoint names below are grounded in docs.mistral.ai as of mid-2026 (verified via search while writing this). Field-level request shapes are close approximations of Mistral's documented API structure — double-check exact field names against docs.mistral.ai before wiring calls in, in case of minor drift.
 
+> **Pivot note (added during the build):** Section 1's plan below - React Native + Expo Go on a physical phone - hit a wall during the hackathon: Expo Go's App Store build lagged behind the npm SDK release, and a downgrade attempt was rejected too, with no reliable way to know in advance which SDK the installed Expo Go client would accept. Getting a real device build working the "proper" way (EAS Build) needs a paid Apple Developer account, which wasn't a same-day option. So the project pivoted to running as a **web app** instead: same React Native codebase, same components, rendered via Expo's web target (React Native Web) rather than through Expo Go. See the root [`README.md`](./README.md) for the actual current setup instructions - the architecture, Mistral integration, data model, and prompts below are otherwise unchanged and still what's implemented.
+
 ---
 
 ## 1. Mobile framework: React Native + Expo

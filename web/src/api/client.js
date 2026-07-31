@@ -1,10 +1,10 @@
 import axios from 'axios';
 import { Platform } from 'react-native';
 
-// When running in Expo Go on a physical phone, "localhost" points at the
-// phone itself, not your laptop. Set EXPO_PUBLIC_API_BASE_URL to your
-// machine's LAN IP (e.g. http://192.168.1.23:4000) in mobile/.env for that
-// case. iOS Simulator / Android Emulator can keep the localhost default.
+// If you're opening this from a different device than the one running the
+// server (e.g. a phone's browser), "localhost" would point at that device
+// itself, not the server. Set EXPO_PUBLIC_API_BASE_URL to the server
+// machine's LAN IP (e.g. http://192.168.1.23:4000) in web/.env for that case.
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 
 export const api = axios.create({

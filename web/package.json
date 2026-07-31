@@ -1,13 +1,11 @@
 {
-  "name": "aged-care-case-conference-mobile",
+  "name": "aged-care-case-conference-web",
   "version": "0.1.0",
   "private": true,
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
-    "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
-    "web": "expo start --web"
+    "start": "expo start --web",
+    "build": "expo export -p web"
   },
   "dependencies": {
     "@expo/metro-runtime": "~56.0.18",
