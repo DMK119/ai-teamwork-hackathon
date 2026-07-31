@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useAudioRecorder, useAudioRecorderState, RecordingPresets, AudioModule, setAudioModeAsync } from 'expo-audio';
@@ -43,37 +43,61 @@ export default function UploadScreen({ route, navigation }) {
     }
   };
 
+  // Live camera capture isn't reliably available inside a browser tab -
+  // fall back to the library/file picker on web so the picker at least opens.
   const handlePhoto = async () => {
-    const perm = await ImagePicker.requestCameraPermissionsAsync();
-    if (!perm.granted) return Alert.alert('Camera permission needed');
-    const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
-    if (result.canceled) return;
-    const asset = result.assets[0];
-    submit({ uri: asset.uri, name: asset.fileName || 'photo.jpg', mimeType: 'image/jpeg', mediaType: 'photo' });
+    try {
+      if (Platform.OS === 'web') {
+        const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.7, mediaTypes: ImagePicker.MediaTypeOptions.Images });
+        if (result.canceled) return;
+        const asset = result.assets[0];
+        return submit({ uri: asset.uri, name: asset.fileName || 'photo.jpg', mimeType: asset.mimeType || 'image/jpeg', mediaType: 'photo' });
+      }
+      const perm = await ImagePicker.requestCameraPermissionsAsync();
+      if (!perm.granted) return Alert.alert('Camera permission needed');
+      const result = await ImagePicker.launchCameraAsync({ quality: 0.7 });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      submit({ uri: asset.uri, name: asset.fileName || 'photo.jpg', mimeType: 'image/jpeg', mediaType: 'photo' });
+    } catch (err) {
+      Alert.alert('Could not capture photo', err.message);
+    }
   };
 
   const handleDocument = async (mediaType) => {
-    const types = mediaType === 'pdf' ? ['application/pdf'] : [
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    ];
-    const result = await DocumentPicker.getDocumentAsync({ type: types });
-    if (result.canceled) return;
-    const asset = result.assets[0];
-    submit({ uri: asset.uri, name: asset.name, mimeType: asset.mimeType, mediaType });
+    try {
+      const types = mediaType === 'pdf' ? ['application/pdf'] : [
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      ];
+      const result = await DocumentPicker.getDocumentAsync({ type: types });
+      if (result.canceled) return;
+      const asset = result.assets[0];
+      submit({ uri: asset.uri, name: asset.name, mimeType: asset.mimeType, mediaType });
+    } catch (err) {
+      Alert.alert('Could not open document', err.message);
+    }
   };
 
   const startRecording = async () => {
-    const perm = await AudioModule.requestRecordingPermissionsAsync();
-    if (!perm.granted) return Alert.alert('Microphone permission needed');
-    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-    await audioRecorder.prepareToRecordAsync();
-    audioRecorder.record();
+    try {
+      const perm = await AudioModule.requestRecordingPermissionsAsync();
+      if (!perm.granted) return Alert.alert('Microphone permission needed');
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+    } catch (err) {
+      Alert.alert('Could not start recording', err.message);
+    }
   };
 
   const stopRecording = async () => {
-    await audioRecorder.stop();
-    const uri = audioRecorder.uri;
-    submit({ uri, name: 'voice-note.m4a', mimeType: 'audio/m4a', mediaType: 'audio' });
+    try {
+      await audioRecorder.stop();
+      const uri = audioRecorder.uri;
+      submit({ uri, name: 'voice-note.m4a', mimeType: 'audio/m4a', mediaType: 'audio' });
+    } catch (err) {
+      Alert.alert('Could not save recording', err.message);
+    }
   };
 
   if (busy) {

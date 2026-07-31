@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { Platform } from 'react-native';
 
 // When running in Expo Go on a physical phone, "localhost" points at the
 // phone itself, not your laptop. Set EXPO_PUBLIC_API_BASE_URL to your
@@ -30,15 +31,28 @@ export async function fetchActivityLog(residentId) {
 
 export async function uploadObservation({ fileUri, fileName, mimeType, residentId, specialistId, discipline, mediaType }) {
   const form = new FormData();
-  form.append('file', { uri: fileUri, name: fileName, type: mimeType });
+
+  if (Platform.OS === 'web') {
+    // On web the picker gives us a blob: URL, not a real filesystem path -
+    // fetch it back into an actual Blob so FormData can attach real file
+    // content (the RN-style {uri, name, type} shorthand below only works
+    // inside the native app, not a browser).
+    const blob = await (await fetch(fileUri)).blob();
+    form.append('file', blob, fileName);
+  } else {
+    form.append('file', { uri: fileUri, name: fileName, type: mimeType });
+  }
+
   form.append('residentId', residentId);
   form.append('specialistId', specialistId);
   form.append('discipline', discipline);
   form.append('mediaType', mediaType);
 
-  const { data } = await api.post('/api/upload', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  });
+  // Don't set Content-Type manually on web - the browser must generate its
+  // own multipart boundary, which a hardcoded header would clobber, causing
+  // the server to silently fail to parse the upload.
+  const config = Platform.OS === 'web' ? {} : { headers: { 'Content-Type': 'multipart/form-data' } };
+  const { data } = await api.post('/api/upload', form, config);
   return data;
 }
 
