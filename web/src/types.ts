@@ -1,4 +1,11 @@
-export type CareMode = 'self' | 'caregiver';
+export type CareMode = 'self' | 'caregiver' | 'specialist';
+export type Discipline =
+  | 'registered_nurse'
+  | 'physiotherapy'
+  | 'dietetics'
+  | 'general_practice'
+  | 'pharmacy'
+  | 'coordinator';
 export type Language = 'en' | 'zh-CN';
 export type DocumentType =
   | 'after_visit_summary'
@@ -11,16 +18,28 @@ export type DocumentType =
 export type Confidence = 'high' | 'medium' | 'low' | 'uncertain';
 
 export interface CareSession {
+  actorId: string;
   mode: CareMode;
+  discipline: Discipline | null;
   preferredLanguage: Language;
 }
 
-export interface CareCase {
+export interface DemoActor {
+  id: string;
+  displayName: string;
+  mode: CareMode;
+  discipline: Discipline | null;
+}
+
+export interface Resident {
   id: string;
   demoKey: string;
   displayName: string;
   description: string;
   preferredLanguage: Language;
+  roomLabel: string;
+  nextConferenceAt: string | null;
+  relationshipLabel: string;
   createdAt: string;
   updatedAt: string;
   documentCount: number;
@@ -28,12 +47,16 @@ export interface CareCase {
   openFlagCount: number;
 }
 
-export interface CasesResponse {
-  cases: CareCase[];
+export interface ActorsResponse {
+  actors: DemoActor[];
 }
 
-export interface CaseResponse {
-  case: CareCase;
+export interface ResidentsResponse {
+  residents: Resident[];
+}
+
+export interface ResidentResponse {
+  resident: Resident;
 }
 
 export interface ApiErrorResponse {
@@ -118,7 +141,9 @@ export interface ClaimSet {
 
 export interface DocumentDraft extends DocumentMetadata {
   id: string;
-  caseId: string;
+  residentId: string;
+  createdByActorId: string;
+  discipline: Discipline | null;
   processingStatus: 'processing' | 'ready' | 'error';
   originalFilename: string;
   mimeType: string;
@@ -136,7 +161,10 @@ export interface DocumentDraft extends DocumentMetadata {
 
 export interface ConfirmedDocument extends DocumentMetadata {
   id: string;
-  caseId: string;
+  residentId: string;
+  createdByActorId: string;
+  confirmedByActorId: string;
+  discipline: Discipline | null;
   originalFilename: string;
   mimeType: string;
   sourceFileUrl: string;

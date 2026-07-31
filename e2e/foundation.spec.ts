@@ -9,8 +9,16 @@ test('backend exposes the Care Circle foundation', async ({ request }) => {
     fixtureMode: true,
   });
 
-  const cases = await request.get('http://127.0.0.1:4100/api/cases');
-  expect(cases.ok()).toBeTruthy();
-  const body = await cases.json();
-  expect(body.cases).toHaveLength(4);
+  const residents = await request.get('http://127.0.0.1:4100/api/residents', {
+    headers: { 'X-Demo-Actor-Id': 'specialist-rn-demo' },
+  });
+  expect(residents.ok()).toBeTruthy();
+  const body = await residents.json();
+  expect(body.residents).toHaveLength(4);
+
+  const denied = await request.get(
+    'http://127.0.0.1:4100/api/residents/resident-b-translation',
+    { headers: { 'X-Demo-Actor-Id': 'self-demo' } }
+  );
+  expect(denied.status()).toBe(403);
 });

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 import { DROP_SCHEMA_STATEMENTS, SCHEMA_STATEMENTS, SCHEMA_VERSION } from './db/schema';
-import { seedDemoCases } from './db/seed';
+import { seedDemoData } from './db/seed';
 
 export function createDatabase(databasePath: string): DatabaseSync {
   if (databasePath !== ':memory:') {
@@ -32,8 +32,39 @@ function applySchema(database: DatabaseSync): void {
 }
 
 export function initializeDatabase(database: DatabaseSync): void {
+  const hasMetadata = database
+    .prepare(
+      `SELECT 1
+       FROM sqlite_schema
+       WHERE type = 'table' AND name = 'schema_metadata'`
+    )
+    .get();
+  const storedVersion = hasMetadata
+    ? (
+        database
+          .prepare(`SELECT value FROM schema_metadata WHERE key = 'schema_version'`)
+          .get() as { value: string } | undefined
+      )?.value
+    : undefined;
+
+  if (storedVersion !== undefined && storedVersion !== String(SCHEMA_VERSION)) {
+    database.exec('PRAGMA foreign_keys = OFF');
+    try {
+      database.exec('BEGIN IMMEDIATE');
+      for (const statement of DROP_SCHEMA_STATEMENTS) {
+        database.exec(statement);
+      }
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    } finally {
+      database.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+
   applySchema(database);
-  seedDemoCases(database);
+  seedDemoData(database);
   database.exec('PRAGMA optimize');
 }
 
@@ -45,7 +76,7 @@ export function resetDemoDatabase(database: DatabaseSync): void {
       database.exec(statement);
     }
     applySchema(database);
-    seedDemoCases(database);
+    seedDemoData(database);
     database.exec('COMMIT');
   } catch (error) {
     database.exec('ROLLBACK');

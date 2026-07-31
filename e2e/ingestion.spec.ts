@@ -12,16 +12,16 @@ function captureBrowserErrors(page: Page): string[] {
   return errors;
 }
 
-async function openCase(page: Page, caseId: string) {
+async function openResident(page: Page, residentId: string) {
   await page.goto('/');
-  await page.getByTestId('mode-caregiver').click();
-  await page.getByRole('button', { name: 'Continue to synthetic cases' }).click();
-  await page.getByTestId(`case-card-${caseId}`).click();
+  await page.getByTestId('mode-specialist').click();
+  await page.getByRole('button', { name: 'View assigned residents' }).click();
+  await page.getByTestId(`resident-card-${residentId}`).click();
 }
 
 test('uploads, reviews and confirms a clean source document', async ({ page }) => {
   const browserErrors = captureBrowserErrors(page);
-  await openCase(page, 'case-a-medication');
+  await openResident(page, 'resident-a-medication');
   await page.getByRole('button', { name: 'Add a document' }).click();
   await expect(page.getByRole('heading', { name: 'Upload a care document' })).toBeVisible();
 
@@ -37,7 +37,7 @@ test('uploads, reviews and confirms a clean source document', async ({ page }) =
   await expect(page.getByLabel('Dose as written')).toHaveValue('5 mg');
   await page.getByRole('button', { name: 'Confirm document' }).click();
 
-  await expect(page.getByRole('heading', { name: 'Medication questions' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Margaret Lewis' })).toBeVisible();
   await expect(page.getByText('1', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('clean-after-visit.pdf')).toBeVisible();
   await expect(page.getByText('CONFIRMED', { exact: true })).toBeVisible();
@@ -47,7 +47,7 @@ test('uploads, reviews and confirms a clean source document', async ({ page }) =
 test('locks the low-quality OCR draft until the uncertain dose is corrected', async ({ page, request }) => {
   const browserErrors = captureBrowserErrors(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await openCase(page, 'case-d-uncertainty');
+  await openResident(page, 'resident-d-uncertainty');
   await page.getByRole('button', { name: 'Add a document' }).click();
   await page.getByTestId('document-type').selectOption('prescription_label');
   await page.getByLabel('Provider or clinic').fill('Demo Pharmacy');
@@ -71,11 +71,12 @@ test('locks the low-quality OCR draft until the uncertain dose is corrected', as
   await expect(page.getByTestId('confirm-document')).toBeEnabled();
   await page.getByTestId('confirm-document').click();
 
-  await expect(page.getByRole('heading', { name: 'Check an unclear scan' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Evelyn Hart' })).toBeVisible();
   await expect(page.getByText('uncertain-metoprolol-label.jpg')).toBeVisible();
 
   const documents = await request.get(
-    'http://127.0.0.1:4100/api/cases/case-d-uncertainty/documents'
+    'http://127.0.0.1:4100/api/residents/resident-d-uncertainty/documents',
+    { headers: { 'X-Demo-Actor-Id': 'specialist-rn-demo' } }
   );
   expect(documents.ok()).toBeTruthy();
   const body = await documents.json();

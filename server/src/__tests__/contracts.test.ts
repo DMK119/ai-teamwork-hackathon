@@ -4,6 +4,8 @@ import {
   ApiErrorSchema,
   ClaimSetSchema,
   DocumentTypeSchema,
+  InteractionRuleSchema,
+  ReconciliationFlagSchema,
   ReconciliationFlagStatusSchema,
   UncertainSpanSchema,
 } from '../contracts';
@@ -65,17 +67,49 @@ describe('Care Circle public contracts', () => {
     expect(
       ApiErrorSchema.parse({
         error: {
-          code: 'CASE_NOT_FOUND',
-          message: 'Care case not found.',
+          code: 'RESIDENT_NOT_FOUND',
+          message: 'Resident not found.',
           retryable: false,
         },
       })
     ).toEqual({
       error: {
-        code: 'CASE_NOT_FOUND',
-        message: 'Care case not found.',
+        code: 'RESIDENT_NOT_FOUND',
+        message: 'Resident not found.',
         retryable: false,
       },
     });
+  });
+
+  it('requires source provenance on interaction-backed reconciliation flags', () => {
+    const interactionRule = InteractionRuleSchema.parse({
+      id: 'rule-apixaban-ibuprofen',
+      medicineA: 'apixaban',
+      medicineB: 'ibuprofen',
+      explanation: 'The source describes a possible interaction.',
+      sourceTitle: 'Synthetic authoritative source',
+      sourceUrl: 'https://example.test/source',
+      sourceVersion: 'version 1',
+      reviewedAt: '2026-07-31',
+    });
+    const flag = ReconciliationFlagSchema.parse({
+      id: 'flag-1',
+      runId: 'run-1',
+      residentId: 'resident-a-medication',
+      type: 'possible_interaction',
+      reviewPriority: 'high',
+      headline: 'Possible interaction to confirm',
+      explanation: 'Two confirmed records match the supplied interaction rule.',
+      questionToAsk: 'Can a pharmacist confirm whether these medicines may interact?',
+      documentIds: ['document-1', 'document-2'],
+      claimIds: ['claim-1', 'claim-2'],
+      interactionRuleId: interactionRule.id,
+      interactionRule,
+      status: 'open',
+      createdAt: '2026-07-31T10:00:00.000Z',
+      updatedAt: '2026-07-31T10:00:00.000Z',
+    });
+    expect(flag.interactionRule?.sourceVersion).toBe('version 1');
+    expect(() => ReconciliationFlagSchema.parse({ ...flag, claimIds: [] })).toThrow();
   });
 });

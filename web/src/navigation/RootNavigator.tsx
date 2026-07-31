@@ -8,22 +8,22 @@ import DocumentReviewScreen from '../screens/DocumentReviewScreen';
 import DocumentTranslationScreen from '../screens/DocumentTranslationScreen';
 import UploadDocumentScreen from '../screens/UploadDocumentScreen';
 import WelcomeScreen from '../screens/WelcomeScreen';
-import type { CareCase, CareSession, Language } from '../types';
+import type { CareSession, Language, Resident } from '../types';
 
 type RootStackParamList = {
-  Cases: undefined;
-  CaseHome: {
-    caseId: string;
+  Residents: undefined;
+  ResidentHome: {
+    residentId: string;
   };
   UploadDocument: {
-    caseId: string;
+    residentId: string;
   };
   DocumentReview: {
-    caseId: string;
+    residentId: string;
     draftId: string;
   };
   DocumentTranslation: {
-    caseId: string;
+    residentId: string;
     documentId: string;
   };
 };
@@ -48,33 +48,34 @@ export default function RootNavigator({
   return (
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="Cases">
+        <Stack.Screen name="Residents">
           {({ navigation }) => (
             <CaseListScreen
-              mode={session.mode}
+              session={session}
               preferredLanguage={session.preferredLanguage}
               onChangeLanguage={onChangeLanguage}
               onReset={onReset}
-              onOpenCase={(careCase: CareCase) =>
-                navigation.navigate('CaseHome', {
-                  caseId: careCase.id,
+              onOpenResident={(resident: Resident) =>
+                navigation.navigate('ResidentHome', {
+                  residentId: resident.id,
                 })
               }
             />
           )}
         </Stack.Screen>
-        <Stack.Screen name="CaseHome">
+        <Stack.Screen name="ResidentHome">
           {({ navigation, route }) => (
             <CaseHomeScreen
-              caseId={route.params.caseId}
+              residentId={route.params.residentId}
+              actorId={session.actorId}
               preferredLanguage={session.preferredLanguage}
               onBack={() => navigation.goBack()}
               onAddDocument={() =>
-                navigation.navigate('UploadDocument', { caseId: route.params.caseId })
+                navigation.navigate('UploadDocument', { residentId: route.params.residentId })
               }
               onOpenDocument={(documentId) =>
                 navigation.navigate('DocumentTranslation', {
-                  caseId: route.params.caseId,
+                  residentId: route.params.residentId,
                   documentId,
                 })
               }
@@ -85,6 +86,7 @@ export default function RootNavigator({
           {({ navigation, route }) => (
             <DocumentTranslationScreen
               documentId={route.params.documentId}
+              actorId={session.actorId}
               initialLanguage={session.preferredLanguage}
               onBack={() => navigation.goBack()}
             />
@@ -93,12 +95,12 @@ export default function RootNavigator({
         <Stack.Screen name="UploadDocument">
           {({ navigation, route }) => (
             <UploadDocumentScreen
-              caseId={route.params.caseId}
-              actorType={session.mode}
+              residentId={route.params.residentId}
+              actorId={session.actorId}
               onCancel={() => navigation.goBack()}
               onDraftReady={(draftId) =>
                 navigation.replace('DocumentReview', {
-                  caseId: route.params.caseId,
+                  residentId: route.params.residentId,
                   draftId,
                 })
               }
@@ -109,9 +111,11 @@ export default function RootNavigator({
           {({ navigation, route }) => (
             <DocumentReviewScreen
               draftId={route.params.draftId}
-              actorType={session.mode}
+              actorId={session.actorId}
               onCancel={() => navigation.goBack()}
-              onFinished={() => navigation.navigate('CaseHome', { caseId: route.params.caseId })}
+              onFinished={() =>
+                navigation.navigate('ResidentHome', { residentId: route.params.residentId })
+              }
             />
           )}
         </Stack.Screen>

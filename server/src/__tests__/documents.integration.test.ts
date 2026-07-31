@@ -47,11 +47,11 @@ describe('document ingestion and confirmation', () => {
     return createApp({ database, config, now: () => new Date(currentTime) });
   }
 
-  function ingest(filename: string, options?: { caseId?: string; documentType?: string }) {
+  function ingest(filename: string, options?: { residentId?: string; documentType?: string }) {
     return request(app())
       .post('/api/documents/ingest')
-      .field('caseId', options?.caseId ?? 'case-a-medication')
-      .field('actorType', 'caregiver')
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
+      .field('residentId', options?.residentId ?? 'resident-a-medication')
       .field('documentType', options?.documentType ?? 'after_visit_summary')
       .field('providerAsWritten', 'Synthetic provider')
       .field('specialtyAsWritten', 'General practice')
@@ -61,7 +61,6 @@ describe('document ingestion and confirmation', () => {
 
   function confirmationBody(draft: DocumentDraft, claims: ClaimSet = draft.proposedClaims) {
     return {
-      actorType: 'caregiver',
       metadata: {
         documentType: draft.documentType,
         providerAsWritten: draft.providerAsWritten,
@@ -114,8 +113,8 @@ describe('document ingestion and confirmation', () => {
   it('rejects extension, MIME and signature mismatches', async () => {
     const mismatch = await request(app())
       .post('/api/documents/ingest')
-      .field('caseId', 'case-a-medication')
-      .field('actorType', 'self')
+      .set('X-Demo-Actor-Id', 'self-demo')
+      .field('residentId', 'resident-a-medication')
       .field('documentType', 'other')
       .attach('file', Buffer.from('%PDF-not-a-png'), {
         filename: 'pretend.png',
@@ -130,8 +129,8 @@ describe('document ingestion and confirmation', () => {
 
     const unsupported = await request(app())
       .post('/api/documents/ingest')
-      .field('caseId', 'case-a-medication')
-      .field('actorType', 'self')
+      .set('X-Demo-Actor-Id', 'self-demo')
+      .field('residentId', 'resident-a-medication')
       .field('documentType', 'other')
       .attach('file', Buffer.from('synthetic text'), {
         filename: 'notes.txt',
@@ -144,8 +143,8 @@ describe('document ingestion and confirmation', () => {
   it('rejects files larger than 25 MB without creating a draft', async () => {
     const response = await request(app())
       .post('/api/documents/ingest')
-      .field('caseId', 'case-a-medication')
-      .field('actorType', 'self')
+      .set('X-Demo-Actor-Id', 'self-demo')
+      .field('residentId', 'resident-a-medication')
       .field('documentType', 'other')
       .attach('file', Buffer.alloc(25 * 1024 * 1024 + 1, 1), {
         filename: 'oversized.png',
@@ -163,8 +162,8 @@ describe('document ingestion and confirmation', () => {
     ]);
     const response = await request(app())
       .post('/api/documents/ingest')
-      .field('caseId', 'case-a-medication')
-      .field('actorType', 'self')
+      .set('X-Demo-Actor-Id', 'self-demo')
+      .field('residentId', 'resident-a-medication')
       .field('documentType', 'prescription_label')
       .attach('file', unknownPng, {
         filename: 'arbitrary-label.png',
@@ -179,7 +178,10 @@ describe('document ingestion and confirmation', () => {
     });
     expect(response.headers.location).toMatch(/^\/api\/documents\/drafts\//);
     const draftId = response.headers.location.split('/').at(-1);
-    const draftResponse = await request(app()).get(response.headers.location).expect(200);
+    const draftResponse = await request(app())
+      .get(response.headers.location)
+      .set('X-Demo-Actor-Id', 'self-demo')
+      .expect(200);
     expect(draftResponse.body.draft).toMatchObject({
       id: draftId,
       processingStatus: 'error',
@@ -191,21 +193,30 @@ describe('document ingestion and confirmation', () => {
   it('deletes abandoned drafts and expires them after 24 hours', async () => {
     const first = await ingest('clean-after-visit.pdf').expect(201);
     const firstId = first.body.draft.id;
-    await request(app()).delete(`/api/documents/drafts/${firstId}`).expect(204);
-    await request(app()).get(`/api/documents/drafts/${firstId}`).expect(404);
+    await request(app())
+      .delete(`/api/documents/drafts/${firstId}`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
+      .expect(204);
+    await request(app())
+      .get(`/api/documents/drafts/${firstId}`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
+      .expect(404);
     expect(fs.existsSync(path.join(config.storagePath, 'drafts', firstId))).toBe(false);
 
     const second = await ingest('clean-pharmacy-label.png', {
       documentType: 'prescription_label',
     }).expect(201);
     currentTime = new Date(FIXED_NOW.getTime() + 24 * 60 * 60 * 1000 + 1);
-    await request(app()).get(`/api/documents/drafts/${second.body.draft.id}`).expect(404);
+    await request(app())
+      .get(`/api/documents/drafts/${second.body.draft.id}`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
+      .expect(404);
     expect(fs.existsSync(path.join(config.storagePath, 'drafts', second.body.draft.id))).toBe(false);
   });
 
   it('blocks an uncertain dose until it is corrected, then confirms atomically', async () => {
     const ingested = await ingest('uncertain-metoprolol-label.jpg', {
-      caseId: 'case-d-uncertainty',
+      residentId: 'resident-d-uncertainty',
       documentType: 'prescription_label',
     }).expect(201);
     const draft = ingested.body.draft as DocumentDraft;
@@ -213,6 +224,7 @@ describe('document ingestion and confirmation', () => {
 
     const blocked = await request(app())
       .post(`/api/documents/drafts/${draft.id}/confirm`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
       .send(confirmationBody(draft))
       .expect(422);
     expect(blocked.body.error.code).toBe('UNCERTAIN_FIELDS_UNRESOLVED');
@@ -224,6 +236,7 @@ describe('document ingestion and confirmation', () => {
     };
     const confirmed = await request(app())
       .post(`/api/documents/drafts/${draft.id}/confirm`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
       .send({
         ...confirmationBody(draft, correctedClaims),
         resolvedUncertainties: [
@@ -233,7 +246,7 @@ describe('document ingestion and confirmation', () => {
       .expect(201);
 
     expect(confirmed.body.document).toMatchObject({
-      caseId: 'case-d-uncertainty',
+      residentId: 'resident-d-uncertainty',
       extractionConfidence: 'uncertain',
       claims: {
         medications: [expect.objectContaining({ nameAsWritten: 'Metoprolol', doseAsWritten: '25 mg' })],
@@ -256,14 +269,16 @@ describe('document ingestion and confirmation', () => {
       )
     ).toBe(true);
 
-    const caseDocuments = await request(app())
-      .get('/api/cases/case-d-uncertainty/documents')
+    const residentDocuments = await request(app())
+      .get('/api/residents/resident-d-uncertainty/documents')
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
       .expect(200);
-    expect(caseDocuments.body.documents).toHaveLength(1);
-    expect(caseDocuments.body.documents[0].id).toBe(confirmed.body.document.id);
+    expect(residentDocuments.body.documents).toHaveLength(1);
+    expect(residentDocuments.body.documents[0].id).toBe(confirmed.body.document.id);
 
     const singleDocument = await request(app())
       .get(`/api/documents/${confirmed.body.document.id}`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
       .expect(200);
     expect(singleDocument.body.document.claims.medications[0].doseAsWritten).toBe('25 mg');
     await request(app()).get(confirmed.body.document.sourceFileUrl).expect(200);
@@ -274,6 +289,7 @@ describe('document ingestion and confirmation', () => {
     const firstDraft = firstIngest.body.draft as DocumentDraft;
     const firstConfirm = await request(app())
       .post(`/api/documents/drafts/${firstDraft.id}/confirm`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
       .send(confirmationBody(firstDraft))
       .expect(201);
     const existingClaimId = firstConfirm.body.document.claims.medications[0].id;
@@ -288,6 +304,7 @@ describe('document ingestion and confirmation', () => {
     };
     const failed = await request(app())
       .post(`/api/documents/drafts/${secondDraft.id}/confirm`)
+      .set('X-Demo-Actor-Id', 'specialist-rn-demo')
       .send(confirmationBody(secondDraft, collidingClaims))
       .expect(500);
     expect(failed.body.error.code).toBe('CONFIRMATION_FAILED');

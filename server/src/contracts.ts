@@ -1,7 +1,15 @@
 import { z } from 'zod';
 
-export const CareModeSchema = z.enum(['self', 'caregiver']);
-export const ActorTypeSchema = z.enum(['self', 'caregiver', 'demo_system']);
+export const CareModeSchema = z.enum(['self', 'caregiver', 'specialist']);
+export const ActorTypeSchema = z.enum(['self', 'caregiver', 'specialist', 'demo_system']);
+export const DisciplineSchema = z.enum([
+  'registered_nurse',
+  'physiotherapy',
+  'dietetics',
+  'general_practice',
+  'pharmacy',
+  'coordinator',
+]);
 export const LanguageSchema = z.enum(['en', 'zh-CN']);
 export const DocumentTypeSchema = z.enum([
   'after_visit_summary',
@@ -134,13 +142,14 @@ export const DocumentMetadataSchema = z
   .strict();
 
 export const IngestDocumentFieldsSchema = DocumentMetadataSchema.extend({
-  caseId: z.string().min(1),
-  actorType: ActorTypeSchema.default('self'),
+  residentId: z.string().min(1),
 }).strict();
 
 export const DocumentDraftSchema = DocumentMetadataSchema.extend({
   id: z.string().min(1),
-  caseId: z.string().min(1),
+  residentId: z.string().min(1),
+  createdByActorId: z.string().min(1),
+  discipline: DisciplineSchema.nullable(),
   processingStatus: DraftProcessingStatusSchema,
   originalFilename: z.string().min(1),
   mimeType: z.string().min(1),
@@ -165,7 +174,6 @@ export const ResolvedUncertaintySchema = z
 
 export const ConfirmDraftRequestSchema = z
   .object({
-    actorType: ActorTypeSchema.default('self'),
     metadata: DocumentMetadataSchema,
     claims: ClaimSetSchema,
     resolvedUncertainties: z.array(ResolvedUncertaintySchema),
@@ -174,7 +182,10 @@ export const ConfirmDraftRequestSchema = z
 
 export const ConfirmedDocumentSchema = DocumentMetadataSchema.extend({
   id: z.string().min(1),
-  caseId: z.string().min(1),
+  residentId: z.string().min(1),
+  createdByActorId: z.string().min(1),
+  confirmedByActorId: z.string().min(1),
+  discipline: DisciplineSchema.nullable(),
   originalFilename: z.string().min(1),
   mimeType: z.string().min(1),
   sourceFileUrl: z.string().min(1),
@@ -279,13 +290,111 @@ export const TranslationRecordSchema = z
   })
   .strict();
 
-export const CaseSchema = z
+export const InteractionRuleSchema = z
+  .object({
+    id: z.string().min(1),
+    medicineA: z.string().min(1),
+    medicineB: z.string().min(1),
+    explanation: z.string().min(1),
+    sourceTitle: z.string().min(1),
+    sourceUrl: z.string().url(),
+    sourceVersion: z.string().min(1),
+    reviewedAt: z.string().date(),
+  })
+  .strict();
+
+export const ReconciliationFlagSchema = z
+  .object({
+    id: z.string().min(1),
+    runId: z.string().min(1),
+    residentId: z.string().min(1),
+    type: ReconciliationFlagTypeSchema,
+    reviewPriority: ReviewPrioritySchema,
+    headline: z.string().min(1),
+    explanation: z.string().min(1),
+    questionToAsk: z.string().min(1),
+    documentIds: z.array(z.string().min(1)).min(1),
+    claimIds: z.array(z.string().min(1)).min(1),
+    interactionRuleId: z.string().min(1).nullable(),
+    interactionRule: InteractionRuleSchema.nullable(),
+    status: ReconciliationFlagStatusSchema,
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .strict();
+
+export const ReconciliationRunSchema = z
+  .object({
+    id: z.string().min(1),
+    residentId: z.string().min(1),
+    inputDocumentIds: z.array(z.string().min(1)).min(1),
+    model: z.string().min(1),
+    evaluationDate: z.string().date(),
+    createdAt: z.string().datetime(),
+    flags: z.array(ReconciliationFlagSchema),
+  })
+  .strict();
+
+export const DocumentedMedicationSchema = z
+  .object({
+    claimId: z.string().min(1),
+    documentId: z.string().min(1),
+    nameAsWritten: z.string().min(1),
+    normalizedName: z.string().min(1),
+    doseAsWritten: z.string().nullable(),
+    frequencyAsWritten: z.string().nullable(),
+    status: MedicationStatusSchema,
+    sourcePage: z.number().int().nonnegative().nullable(),
+    sourceBlockIds: z.array(z.string()),
+  })
+  .strict();
+
+export const ChecklistItemSchema = z
+  .object({
+    id: z.string().min(1),
+    claimId: z.string().min(1),
+    documentId: z.string().min(1),
+    text: z.string().min(1),
+    category: InstructionCategorySchema,
+    dueDateAsWritten: z.string().nullable(),
+    dueDateIso: z.string().date().nullable(),
+    sourcePage: z.number().int().nonnegative().nullable(),
+    sourceBlockIds: z.array(z.string()),
+  })
+  .strict();
+
+export const ResidentSummarySchema = z
+  .object({
+    residentId: z.string().min(1),
+    reconciliationStatus: z.enum(['not_run', 'complete', 'stale']),
+    latestRunId: z.string().min(1).nullable(),
+    evaluationDate: z.string().date().nullable(),
+    inputDocumentIds: z.array(z.string().min(1)),
+    documentedMedications: z.array(DocumentedMedicationSchema),
+    checklistItems: z.array(ChecklistItemSchema),
+    flags: z.array(ReconciliationFlagSchema),
+  })
+  .strict();
+
+export const DemoActorSchema = z
+  .object({
+    id: z.string().min(1),
+    displayName: z.string().min(1),
+    mode: CareModeSchema,
+    discipline: DisciplineSchema.nullable(),
+  })
+  .strict();
+
+export const ResidentSchema = z
   .object({
     id: z.string().min(1),
     demoKey: z.string().min(1),
     displayName: z.string().min(1),
     description: z.string(),
     preferredLanguage: LanguageSchema,
+    roomLabel: z.string().min(1),
+    nextConferenceAt: z.string().datetime().nullable(),
+    relationshipLabel: z.string().min(1),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
     documentCount: z.number().int().nonnegative(),
@@ -308,6 +417,7 @@ export const ApiErrorSchema = z
 
 export type CareMode = z.infer<typeof CareModeSchema>;
 export type ActorType = z.infer<typeof ActorTypeSchema>;
+export type Discipline = z.infer<typeof DisciplineSchema>;
 export type Language = z.infer<typeof LanguageSchema>;
 export type DocumentType = z.infer<typeof DocumentTypeSchema>;
 export type Confidence = z.infer<typeof ConfidenceSchema>;
@@ -317,7 +427,8 @@ export type MedicationClaim = z.infer<typeof MedicationClaimSchema>;
 export type CareInstructionClaim = z.infer<typeof CareInstructionClaimSchema>;
 export type LabResultClaim = z.infer<typeof LabResultClaimSchema>;
 export type ClaimSet = z.infer<typeof ClaimSetSchema>;
-export type CareCase = z.infer<typeof CaseSchema>;
+export type DemoActor = z.infer<typeof DemoActorSchema>;
+export type Resident = z.infer<typeof ResidentSchema>;
 export type DocumentMetadata = z.infer<typeof DocumentMetadataSchema>;
 export type IngestDocumentFields = z.infer<typeof IngestDocumentFieldsSchema>;
 export type DocumentDraft = z.infer<typeof DocumentDraftSchema>;
@@ -326,3 +437,9 @@ export type ConfirmedDocument = z.infer<typeof ConfirmedDocumentSchema>;
 export type TranslationNarratives = z.infer<typeof TranslationNarrativesSchema>;
 export type TranslationContent = z.infer<typeof TranslationContentSchema>;
 export type TranslationRecord = z.infer<typeof TranslationRecordSchema>;
+export type InteractionRule = z.infer<typeof InteractionRuleSchema>;
+export type ReconciliationFlag = z.infer<typeof ReconciliationFlagSchema>;
+export type ReconciliationRun = z.infer<typeof ReconciliationRunSchema>;
+export type DocumentedMedication = z.infer<typeof DocumentedMedicationSchema>;
+export type ChecklistItem = z.infer<typeof ChecklistItemSchema>;
+export type ResidentSummary = z.infer<typeof ResidentSummarySchema>;

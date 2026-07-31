@@ -2,10 +2,10 @@ import React, { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { fetchCase, fetchDocuments } from '../api/client';
+import { fetchDocuments, fetchResident } from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
-import type { CareCase, ConfirmedDocument, DocumentType, Language } from '../types';
+import type { ConfirmedDocument, DocumentType, Language, Resident } from '../types';
 
 function languageLabel(language: Language): string {
   return language === 'zh-CN' ? '简体中文' : 'English';
@@ -22,32 +22,37 @@ const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
 };
 
 export default function CaseHomeScreen({
-  caseId,
+  residentId,
+  actorId,
   preferredLanguage,
   onBack,
   onAddDocument,
   onOpenDocument,
 }: {
-  caseId: string;
+  residentId: string;
+  actorId: string;
   preferredLanguage: Language;
   onBack: () => void;
   onAddDocument: () => void;
   onOpenDocument: (documentId: string) => void;
 }) {
-  const [careCase, setCareCase] = useState<CareCase | null>(null);
+  const [resident, setResident] = useState<Resident | null>(null);
   const [documents, setDocuments] = useState<ConfirmedDocument[]>([]);
   const [error, setError] = useState(false);
 
   const load = useCallback(() => {
     setError(false);
-    setCareCase(null);
-    Promise.all([fetchCase(caseId), fetchDocuments(caseId)])
-      .then(([loadedCase, loadedDocuments]) => {
-        setCareCase(loadedCase);
+    setResident(null);
+    Promise.all([
+      fetchResident(residentId, actorId),
+      fetchDocuments(residentId, actorId),
+    ])
+      .then(([loadedResident, loadedDocuments]) => {
+        setResident(loadedResident);
         setDocuments(loadedDocuments);
       })
       .catch(() => setError(true));
-  }, [caseId]);
+  }, [actorId, residentId]);
 
   useFocusEffect(load);
 
@@ -57,48 +62,57 @@ export default function CaseHomeScreen({
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to synthetic cases</Text>
+            <Text style={styles.backText}>← Back to residents</Text>
           </Pressable>
 
-          {careCase === null && !error ? (
+          {resident === null && !error ? (
             <View accessibilityLiveRegion="polite" style={styles.stateBox}>
               <ActivityIndicator color={colors.primary} size="large" />
-              <Text style={styles.stateText}>Opening case…</Text>
+              <Text style={styles.stateText}>Opening resident record…</Text>
             </View>
           ) : error ? (
             <View accessibilityLiveRegion="polite" style={styles.errorBox}>
-              <Text style={styles.errorTitle}>This case could not be opened</Text>
+              <Text style={styles.errorTitle}>This resident record could not be opened</Text>
               <Text style={styles.errorText}>Check that the local server is running, then try again.</Text>
               <Pressable accessibilityRole="button" onPress={load} style={styles.retryButton}>
                 <Text style={styles.retryText}>Try again</Text>
               </Pressable>
             </View>
-          ) : careCase ? (
+          ) : resident ? (
             <>
-              <Text style={styles.eyebrow}>{careCase.displayName.split(' · ')[0]}</Text>
+              <Text style={styles.eyebrow}>{resident.roomLabel}</Text>
               <Text accessibilityRole="header" style={typography.title}>
-                {careCase.displayName.split(' · ')[1]}
+                {resident.displayName}
               </Text>
-              <Text style={styles.description}>{careCase.description}</Text>
+              <Text style={styles.description}>{resident.description}</Text>
+              <Text style={styles.description}>
+                Next care conference:{' '}
+                {resident.nextConferenceAt
+                  ? new Intl.DateTimeFormat('en-AU', {
+                      dateStyle: 'medium',
+                      timeStyle: 'short',
+                    }).format(new Date(resident.nextConferenceAt))
+                  : 'Not scheduled'}
+              </Text>
 
               <View style={styles.statusRow}>
                 <View style={styles.statusCard}>
-                  <Text style={styles.statusValue}>{careCase.documentCount}</Text>
+                  <Text style={styles.statusValue}>{resident.documentCount}</Text>
                   <Text style={styles.statusLabel}>Confirmed documents</Text>
                 </View>
                 <View style={styles.statusCard}>
-                  <Text style={styles.statusValue}>{careCase.medicationCount}</Text>
+                  <Text style={styles.statusValue}>{resident.medicationCount}</Text>
                   <Text style={styles.statusLabel}>Medicines as documented</Text>
                 </View>
                 <View style={styles.statusCard}>
-                  <Text style={styles.statusValue}>{careCase.openFlagCount}</Text>
-                  <Text style={styles.statusLabel}>Open questions</Text>
+                  <Text style={styles.statusValue}>{resident.openFlagCount}</Text>
+                  <Text style={styles.statusLabel}>Open signals</Text>
                 </View>
               </View>
 
               <View style={styles.callout}>
                 <Text style={styles.calloutLabel}>EXPLANATION LANGUAGE</Text>
-                <Text style={styles.calloutValue} testID="case-language-value">
+                <Text style={styles.calloutValue} testID="resident-language-value">
                   {languageLabel(preferredLanguage)}
                 </Text>
                 <Text style={styles.calloutText}>
@@ -111,7 +125,7 @@ export default function CaseHomeScreen({
                   <View style={styles.sectionCopy}>
                     <Text style={typography.subtitle}>Source documents</Text>
                     <Text style={styles.sectionDescription}>
-                      Every document and extracted field is reviewed before it joins this case.
+                      Every document and extracted field is reviewed before it joins this resident record.
                     </Text>
                   </View>
                   <Pressable
@@ -174,7 +188,7 @@ export default function CaseHomeScreen({
                 <Text style={typography.subtitle}>Reconciliation status</Text>
                 <Text style={styles.sectionDescription}>
                   Ready after documents are confirmed. The app will compare source claims without deciding which
-                  clinician is correct.
+                  discipline is correct.
                 </Text>
               </View>
             </>

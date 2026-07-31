@@ -12,7 +12,7 @@ import {
 import { apiErrorMessage, ingestDocument } from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
-import type { CareMode, DocumentMetadata, DocumentType } from '../types';
+import type { DocumentMetadata, DocumentType } from '../types';
 
 const DOCUMENT_TYPES: Array<{ value: DocumentType; label: string }> = [
   { value: 'after_visit_summary', label: 'After-visit summary' },
@@ -40,13 +40,13 @@ function optional(value: string): string | null {
 }
 
 export default function UploadDocumentScreen({
-  caseId,
-  actorType,
+  residentId,
+  actorId,
   onCancel,
   onDraftReady,
 }: {
-  caseId: string;
-  actorType: CareMode;
+  residentId: string;
+  actorId: string;
   onCancel: () => void;
   onDraftReady: (draftId: string) => void;
 }) {
@@ -72,7 +72,7 @@ export default function UploadDocumentScreen({
       documentDateAsWritten: optional(documentDate),
     };
     try {
-      const draft = await ingestDocument({ caseId, actorType, metadata, file });
+      const draft = await ingestDocument({ residentId, actorId, metadata, file });
       onDraftReady(draft.id);
     } catch (uploadError) {
       setError(
@@ -92,7 +92,7 @@ export default function UploadDocumentScreen({
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onCancel} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to case</Text>
+            <Text style={styles.backText}>← Back to resident</Text>
           </Pressable>
 
           <Text style={styles.eyebrow}>ADD A SOURCE</Text>
@@ -100,7 +100,7 @@ export default function UploadDocumentScreen({
             Upload a care document
           </Text>
           <Text style={styles.intro}>
-            Use synthetic information only. Nothing joins the case until you review and confirm every
+            Use synthetic information only. Nothing joins the resident record until you review and confirm every
             extracted field.
           </Text>
 

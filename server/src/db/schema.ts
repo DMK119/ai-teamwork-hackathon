@@ -1,22 +1,58 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS schema_metadata (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
   )`,
-  `CREATE TABLE IF NOT EXISTS care_cases (
+  `CREATE TABLE IF NOT EXISTS demo_actors (
+    id TEXT PRIMARY KEY,
+    display_name TEXT NOT NULL,
+    mode TEXT NOT NULL CHECK (mode IN ('self', 'caregiver', 'specialist')),
+    discipline TEXT CHECK (discipline IN (
+      'registered_nurse',
+      'physiotherapy',
+      'dietetics',
+      'general_practice',
+      'pharmacy',
+      'coordinator'
+    )),
+    created_at TEXT NOT NULL,
+    CHECK (
+      (mode = 'specialist' AND discipline IS NOT NULL)
+      OR (mode <> 'specialist' AND discipline IS NULL)
+    )
+  )`,
+  `CREATE TABLE IF NOT EXISTS residents (
     id TEXT PRIMARY KEY,
     demo_key TEXT NOT NULL UNIQUE,
     display_name TEXT NOT NULL,
     description TEXT NOT NULL DEFAULT '',
     preferred_language TEXT NOT NULL CHECK (preferred_language IN ('en', 'zh-CN')),
+    room_label TEXT NOT NULL,
+    next_conference_at TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS resident_assignments (
+    actor_id TEXT NOT NULL REFERENCES demo_actors(id) ON DELETE CASCADE,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    relationship_label TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (actor_id, resident_id)
+  ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS document_drafts (
     id TEXT PRIMARY KEY,
-    case_id TEXT NOT NULL REFERENCES care_cases(id) ON DELETE CASCADE,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    created_by_actor_id TEXT NOT NULL REFERENCES demo_actors(id),
+    discipline TEXT CHECK (discipline IN (
+      'registered_nurse',
+      'physiotherapy',
+      'dietetics',
+      'general_practice',
+      'pharmacy',
+      'coordinator'
+    )),
     processing_status TEXT NOT NULL CHECK (processing_status IN ('processing', 'ready', 'error')),
     document_type TEXT NOT NULL CHECK (document_type IN (
       'after_visit_summary',
@@ -45,7 +81,17 @@ export const SCHEMA_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS documents (
     id TEXT PRIMARY KEY,
-    case_id TEXT NOT NULL REFERENCES care_cases(id) ON DELETE CASCADE,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    created_by_actor_id TEXT NOT NULL REFERENCES demo_actors(id),
+    confirmed_by_actor_id TEXT NOT NULL REFERENCES demo_actors(id),
+    discipline TEXT CHECK (discipline IN (
+      'registered_nurse',
+      'physiotherapy',
+      'dietetics',
+      'general_practice',
+      'pharmacy',
+      'coordinator'
+    )),
     document_type TEXT NOT NULL CHECK (document_type IN (
       'after_visit_summary',
       'discharge_summary',
@@ -135,7 +181,7 @@ export const SCHEMA_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS reconciliation_runs (
     id TEXT PRIMARY KEY,
-    case_id TEXT NOT NULL REFERENCES care_cases(id) ON DELETE CASCADE,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
     input_document_ids_json TEXT NOT NULL,
     model TEXT NOT NULL,
     evaluation_date TEXT NOT NULL,
@@ -144,7 +190,7 @@ export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS reconciliation_flags (
     id TEXT PRIMARY KEY,
     run_id TEXT NOT NULL REFERENCES reconciliation_runs(id) ON DELETE CASCADE,
-    case_id TEXT NOT NULL REFERENCES care_cases(id) ON DELETE CASCADE,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
     type TEXT NOT NULL CHECK (type IN (
       'different_dose',
       'different_frequency',
@@ -168,24 +214,26 @@ export const SCHEMA_STATEMENTS = [
   )`,
   `CREATE TABLE IF NOT EXISTS activity_log (
     id TEXT PRIMARY KEY,
-    case_id TEXT NOT NULL REFERENCES care_cases(id) ON DELETE CASCADE,
-    actor_type TEXT NOT NULL CHECK (actor_type IN ('self', 'caregiver', 'demo_system')),
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    actor_id TEXT REFERENCES demo_actors(id),
     action TEXT NOT NULL,
     target_id TEXT,
     created_at TEXT NOT NULL
   )`,
-  'CREATE INDEX IF NOT EXISTS idx_document_drafts_case_status ON document_drafts(case_id, processing_status)',
+  'CREATE INDEX IF NOT EXISTS idx_assignments_resident_actor ON resident_assignments(resident_id, actor_id)',
+  'CREATE INDEX IF NOT EXISTS idx_document_drafts_resident_status ON document_drafts(resident_id, processing_status)',
   'CREATE INDEX IF NOT EXISTS idx_document_drafts_expiry ON document_drafts(expires_at)',
-  'CREATE INDEX IF NOT EXISTS idx_documents_case_created ON documents(case_id, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_documents_resident_created ON documents(resident_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_medication_claims_document ON medication_claims(document_id)',
   'CREATE INDEX IF NOT EXISTS idx_medication_claims_normalized_name ON medication_claims(normalized_name)',
   'CREATE INDEX IF NOT EXISTS idx_instructions_document_due_date ON care_instruction_claims(document_id, due_date_iso)',
   'CREATE INDEX IF NOT EXISTS idx_lab_results_document ON lab_result_claims(document_id)',
-  'CREATE INDEX IF NOT EXISTS idx_reconciliation_runs_case_created ON reconciliation_runs(case_id, created_at)',
-  `CREATE INDEX IF NOT EXISTS idx_reconciliation_flags_case_open
-   ON reconciliation_flags(case_id, status)
+  'CREATE INDEX IF NOT EXISTS idx_reconciliation_runs_resident_created ON reconciliation_runs(resident_id, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_reconciliation_flags_run ON reconciliation_flags(run_id)',
+  `CREATE INDEX IF NOT EXISTS idx_reconciliation_flags_resident_open
+   ON reconciliation_flags(resident_id, status)
    WHERE status = 'open'`,
-  'CREATE INDEX IF NOT EXISTS idx_activity_case_created ON activity_log(case_id, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_activity_resident_created ON activity_log(resident_id, created_at)',
 ] as const;
 
 export const DROP_SCHEMA_STATEMENTS = [
@@ -199,6 +247,9 @@ export const DROP_SCHEMA_STATEMENTS = [
   'DROP TABLE IF EXISTS medication_claims',
   'DROP TABLE IF EXISTS documents',
   'DROP TABLE IF EXISTS document_drafts',
+  'DROP TABLE IF EXISTS resident_assignments',
+  'DROP TABLE IF EXISTS residents',
+  'DROP TABLE IF EXISTS demo_actors',
   'DROP TABLE IF EXISTS care_cases',
   'DROP TABLE IF EXISTS schema_metadata',
 ] as const;

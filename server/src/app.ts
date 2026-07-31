@@ -10,9 +10,13 @@ import express, {
 } from 'express';
 
 import type { AppConfig } from './config';
+import { SCHEMA_VERSION } from './db/schema';
 import { sendApiError } from './http/errors';
-import { createCasesRouter } from './routes/cases';
+import { createActorsRouter } from './routes/actors';
 import { createDocumentsRouter } from './routes/documents';
+import { createReconciliationRouter } from './routes/reconciliation';
+import { createResidentsRouter } from './routes/residents';
+import type { ReconciliationExplanationGenerator } from './services/reconciliation';
 import type { TranslationNarrativeGenerator } from './services/translation';
 
 export interface AppDependencies {
@@ -20,6 +24,7 @@ export interface AppDependencies {
   config: AppConfig;
   now?: () => Date;
   translationGenerator?: TranslationNarrativeGenerator;
+  reconciliationExplanationGenerator?: ReconciliationExplanationGenerator;
 }
 
 export function createApp({
@@ -27,6 +32,7 @@ export function createApp({
   config,
   now = () => new Date(),
   translationGenerator,
+  reconciliationExplanationGenerator,
 }: AppDependencies): Express {
   fs.mkdirSync(config.storagePath, { recursive: true });
 
@@ -42,11 +48,21 @@ export function createApp({
       service: 'care-circle-translator',
       fixtureMode: config.fixtureMode,
       mistralConfigured: Boolean(config.mistralApiKey),
-      schemaVersion: 1,
+      schemaVersion: SCHEMA_VERSION,
     });
   });
 
-  app.use('/api/cases', createCasesRouter(database));
+  app.use('/api/demo-actors', createActorsRouter(database));
+  app.use('/api/residents', createResidentsRouter(database));
+  app.use(
+    '/api/residents',
+    createReconciliationRouter(
+      database,
+      config,
+      now,
+      reconciliationExplanationGenerator
+    )
+  );
   app.use(
     '/api/documents',
     createDocumentsRouter(database, config, now, translationGenerator)

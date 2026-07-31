@@ -1,10 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import LanguagePicker from '../components/LanguagePicker';
 import SafetyBanner from '../components/SafetyBanner';
+import { fetchDemoActors } from '../api/client';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
-import type { CareMode, CareSession, Language } from '../types';
+import type { CareMode, CareSession, DemoActor, Discipline, Language } from '../types';
 
 const MODES: ReadonlyArray<{ value: CareMode; label: string; description: string }> = [
   {
@@ -17,12 +18,49 @@ const MODES: ReadonlyArray<{ value: CareMode; label: string; description: string
     label: 'I am helping someone',
     description: 'Help a family member understand records and prepare questions for their care team.',
   },
+  {
+    value: 'specialist',
+    label: 'I am a care specialist',
+    description: 'Open assigned residents and capture observations while they are fresh.',
+  },
 ];
+
+const DISCIPLINE_LABELS: Record<Discipline, string> = {
+  registered_nurse: 'Registered nurse',
+  physiotherapy: 'Physiotherapist',
+  dietetics: 'Dietitian',
+  general_practice: 'GP',
+  pharmacy: 'Pharmacist',
+  coordinator: 'Care coordinator',
+};
 
 export default function WelcomeScreen({ onStart }: { onStart: (session: CareSession) => void }) {
   const [mode, setMode] = useState<CareMode>('self');
+  const [discipline, setDiscipline] = useState<Discipline>('registered_nurse');
   const [preferredLanguage, setPreferredLanguage] = useState<Language>('en');
   const [focusedControl, setFocusedControl] = useState<string | null>(null);
+  const [actors, setActors] = useState<DemoActor[]>([]);
+  const [actorError, setActorError] = useState(false);
+
+  useEffect(() => {
+    fetchDemoActors().then(setActors).catch(() => setActorError(true));
+  }, []);
+
+  const selectedActor = useMemo(
+    () =>
+      actors.find(
+        (actor) =>
+          actor.mode === mode && (mode !== 'specialist' || actor.discipline === discipline)
+      ),
+    [actors, discipline, mode]
+  );
+
+  const continueLabel =
+    mode === 'self'
+      ? 'Open my care record'
+      : mode === 'caregiver'
+        ? 'View people I support'
+        : 'View assigned residents';
 
   return (
     <View style={styles.page}>
@@ -73,6 +111,40 @@ export default function WelcomeScreen({ onStart }: { onStart: (session: CareSess
             </View>
           </View>
 
+          {mode === 'specialist' ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionLabel}>Your discipline</Text>
+              <View accessibilityRole="radiogroup" style={styles.disciplineList}>
+                {(Object.keys(DISCIPLINE_LABELS) as Discipline[]).map((value) => {
+                  const selected = discipline === value;
+                  return (
+                    <Pressable
+                      key={value}
+                      aria-checked={selected}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      onPress={() => setDiscipline(value)}
+                      style={[
+                        styles.disciplineButton,
+                        selected && styles.disciplineButtonSelected,
+                      ]}
+                      testID={`discipline-${value}`}
+                    >
+                      <Text
+                        style={[
+                          styles.disciplineText,
+                          selected && styles.disciplineTextSelected,
+                        ]}
+                      >
+                        {DISCIPLINE_LABELS[value]}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          ) : null}
+
           <View style={styles.section}>
             <LanguagePicker value={preferredLanguage} onChange={setPreferredLanguage} />
           </View>
@@ -81,15 +153,31 @@ export default function WelcomeScreen({ onStart }: { onStart: (session: CareSess
             accessibilityRole="button"
             onBlur={() => setFocusedControl(null)}
             onFocus={() => setFocusedControl('continue')}
-            onPress={() => onStart({ mode, preferredLanguage })}
+            disabled={!selectedActor}
+            onPress={() =>
+              selectedActor &&
+              onStart({
+                actorId: selectedActor.id,
+                mode,
+                discipline: selectedActor.discipline,
+                preferredLanguage,
+              })
+            }
             style={({ pressed }) => [
               styles.continueButton,
               pressed && styles.continuePressed,
               focusedControl === 'continue' && styles.buttonFocused,
+              !selectedActor && styles.buttonDisabled,
             ]}
           >
-            <Text style={styles.continueText}>Continue to synthetic cases</Text>
+            <Text style={styles.continueText}>{continueLabel}</Text>
           </Pressable>
+
+          {actorError ? (
+            <Text accessibilityLiveRegion="polite" style={styles.loadError}>
+              Demo roles could not be loaded. Check that the local server is running.
+            </Text>
+          ) : null}
 
           <Text style={styles.boundary}>
             Care Circle Translator does not diagnose, prescribe, or tell anyone to change a medicine. Confirm
@@ -138,6 +226,32 @@ const styles = StyleSheet.create({
   },
   modeList: {
     gap: spacing.sm,
+  },
+  disciplineList: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+  },
+  disciplineButton: {
+    ...touchTarget,
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderRadius: 12,
+    backgroundColor: colors.surface,
+    paddingHorizontal: spacing.md,
+  },
+  disciplineButtonSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.surfaceMuted,
+  },
+  disciplineText: {
+    color: colors.text,
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  disciplineTextSelected: {
+    color: colors.primary,
   },
   modeCard: {
     ...touchTarget,
@@ -206,6 +320,9 @@ const styles = StyleSheet.create({
   buttonFocused: {
     borderColor: colors.focus,
   },
+  buttonDisabled: {
+    opacity: 0.55,
+  },
   continueText: {
     color: colors.primaryText,
     fontSize: 18,
@@ -217,5 +334,10 @@ const styles = StyleSheet.create({
     maxWidth: 700,
     marginTop: spacing.lg,
     paddingBottom: spacing.lg,
+  },
+  loadError: {
+    ...typography.caption,
+    color: colors.warningText,
+    marginTop: spacing.sm,
   },
 });

@@ -1,46 +1,60 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { fetchCases } from '../api/client';
+import { fetchResidents } from '../api/client';
 import LanguagePicker from '../components/LanguagePicker';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
-import type { CareCase, CareMode, Language } from '../types';
+import type { CareSession, Language, Resident } from '../types';
 
-function caseLabel(careCase: CareCase): string {
-  return careCase.displayName.split(' · ')[0] || 'Synthetic case';
+function modeLabel(session: CareSession): string {
+  if (session.mode === 'self') return 'Managing my care';
+  if (session.mode === 'caregiver') return 'Helping people I support';
+  const discipline = session.discipline?.replaceAll('_', ' ') ?? 'care specialist';
+  return `Care specialist · ${discipline}`;
 }
 
-function modeLabel(mode: CareMode): string {
-  return mode === 'self' ? 'Managing my care' : 'Helping someone';
+function listTitle(session: CareSession): string {
+  if (session.mode === 'self') return 'My care record';
+  if (session.mode === 'caregiver') return 'People I support';
+  return 'Assigned residents';
+}
+
+function formatDate(value: string | null): string {
+  if (!value) return 'Not scheduled';
+  return new Intl.DateTimeFormat('en-AU', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date(value));
 }
 
 export default function CaseListScreen({
-  mode,
+  session,
   preferredLanguage,
   onChangeLanguage,
   onReset,
-  onOpenCase,
+  onOpenResident,
 }: {
-  mode: CareMode;
+  session: CareSession;
   preferredLanguage: Language;
   onChangeLanguage: (language: Language) => void;
   onReset: () => void;
-  onOpenCase: (careCase: CareCase) => void;
+  onOpenResident: (resident: Resident) => void;
 }) {
-  const [cases, setCases] = useState<CareCase[] | null>(null);
+  const [residents, setResidents] = useState<Resident[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    setCases(null);
+    setResidents(null);
     setError(null);
-    fetchCases()
-      .then(setCases)
+    fetchResidents(session.actorId)
+      .then(setResidents)
       .catch(() => {
-        setCases([]);
-        setError('The synthetic cases could not be loaded. Check that the local server is running.');
+        setResidents([]);
+        setError('The assigned residents could not be loaded. Check that the local server is running.');
       });
-  }, []);
+  }, [session.actorId]);
 
   useEffect(load, [load]);
 
@@ -53,10 +67,10 @@ export default function CaseListScreen({
             <View style={styles.headingGroup}>
               <Text style={styles.eyebrow}>CARE CIRCLE WORKSPACE</Text>
               <Text accessibilityRole="header" style={typography.title}>
-                Synthetic care cases
+                {listTitle(session)}
               </Text>
               <Text style={styles.intro}>
-                Practise bringing records together without using real patient information.
+                Synthetic demo residents only. Open a resident to review sources or capture an update.
               </Text>
             </View>
             <Pressable
@@ -71,7 +85,7 @@ export default function CaseListScreen({
           <View style={styles.preferencePanel}>
             <View style={styles.preferenceCopy}>
               <Text style={styles.preferenceLabel}>Viewing as</Text>
-              <Text style={styles.preferenceValue}>{modeLabel(mode)}</Text>
+              <Text style={styles.preferenceValue}>{modeLabel(session)}</Text>
             </View>
             <View style={styles.languageBlock}>
               <Text style={styles.preferenceLabel}>Explanation language</Text>
@@ -79,14 +93,14 @@ export default function CaseListScreen({
             </View>
           </View>
 
-          {cases === null ? (
+          {residents === null ? (
             <View accessibilityLiveRegion="polite" style={styles.stateBox}>
               <ActivityIndicator color={colors.primary} size="large" />
-              <Text style={styles.stateText}>Loading synthetic cases…</Text>
+              <Text style={styles.stateText}>Loading residents…</Text>
             </View>
           ) : error ? (
             <View accessibilityLiveRegion="polite" style={styles.errorBox}>
-              <Text style={styles.errorTitle}>Cases unavailable</Text>
+              <Text style={styles.errorTitle}>Residents unavailable</Text>
               <Text style={styles.errorText}>{error}</Text>
               <Pressable accessibilityRole="button" onPress={load} style={styles.retryButton}>
                 <Text style={styles.retryText}>Try again</Text>
@@ -94,26 +108,32 @@ export default function CaseListScreen({
             </View>
           ) : (
             <View style={styles.caseList}>
-              <Text style={styles.listLabel}>{cases.length} SYNTHETIC CASES</Text>
-              {cases.map((careCase) => (
+              <Text style={styles.listLabel}>
+                {residents.length} {residents.length === 1 ? 'RESIDENT' : 'RESIDENTS'}
+              </Text>
+              {residents.map((resident) => (
                 <Pressable
-                  key={careCase.id}
-                  accessibilityLabel={`${careCase.displayName}. ${careCase.description}`}
+                  key={resident.id}
+                  accessibilityLabel={`${resident.displayName}. ${resident.roomLabel}. ${resident.description}`}
                   accessibilityRole="button"
-                  onPress={() => onOpenCase(careCase)}
+                  onPress={() => onOpenResident(resident)}
                   style={({ pressed }) => [styles.caseCard, pressed && styles.caseCardPressed]}
-                  testID={`case-card-${careCase.id}`}
+                  testID={`resident-card-${resident.id}`}
                 >
                   <View style={styles.caseHeader}>
-                    <Text style={styles.caseTag}>{caseLabel(careCase)}</Text>
-                    <Text style={styles.openLabel}>Open case →</Text>
+                    <Text style={styles.caseTag}>{resident.roomLabel}</Text>
+                    <Text style={styles.openLabel}>Open resident →</Text>
                   </View>
-                  <Text style={styles.caseTitle}>{careCase.displayName.split(' · ')[1]}</Text>
-                  <Text style={styles.caseDescription}>{careCase.description}</Text>
+                  <Text style={styles.caseTitle}>{resident.displayName}</Text>
+                  <Text style={styles.caseDescription}>{resident.description}</Text>
+                  <Text style={styles.caseDescription}>
+                    Next conference: {formatDate(resident.nextConferenceAt)} · Latest update:{' '}
+                    {formatDate(resident.updatedAt)}
+                  </Text>
                   <View style={styles.metrics}>
-                    <Text style={styles.metric}>{careCase.documentCount} documents</Text>
-                    <Text style={styles.metric}>{careCase.medicationCount} medicines documented</Text>
-                    <Text style={styles.metric}>{careCase.openFlagCount} open questions</Text>
+                    <Text style={styles.metric}>{resident.documentCount} documents</Text>
+                    <Text style={styles.metric}>{resident.medicationCount} medicines documented</Text>
+                    <Text style={styles.metric}>{resident.openFlagCount} open signals</Text>
                   </View>
                 </Pressable>
               ))}

@@ -53,8 +53,8 @@ describe('document translation API', () => {
   async function createConfirmedDocument() {
     const ingested = await request(app())
       .post('/api/documents/ingest')
-      .field('caseId', 'case-b-translation')
-      .field('actorType', 'caregiver')
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
+      .field('residentId', 'resident-b-translation')
       .field('documentType', 'discharge_summary')
       .field('providerAsWritten', 'Harbour Hospital')
       .field('specialtyAsWritten', 'General medicine')
@@ -64,8 +64,8 @@ describe('document translation API', () => {
     const draft = ingested.body.draft as DocumentDraft;
     const confirmed = await request(app())
       .post(`/api/documents/drafts/${draft.id}/confirm`)
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({
-        actorType: 'caregiver',
         metadata: {
           documentType: draft.documentType,
           providerAsWritten: draft.providerAsWritten,
@@ -83,10 +83,12 @@ describe('document translation API', () => {
     const document = await createConfirmedDocument();
     const english = await request(app())
       .post(`/api/documents/${document.id}/translate`)
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'en' })
       .expect(201);
     const chinese = await request(app())
       .post(`/api/documents/${document.id}/translate`)
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'zh-CN' })
       .expect(201);
 
@@ -126,10 +128,12 @@ describe('document translation API', () => {
     const document = await createConfirmedDocument();
     const first = await request(app())
       .post(`/api/documents/${document.id}/translate`)
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'en' })
       .expect(201);
     const cached = await request(app())
       .post(`/api/documents/${document.id}/translate`)
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'en' })
       .expect(200);
     expect(cached.body.translation.id).toBe(first.body.translation.id);
@@ -139,6 +143,7 @@ describe('document translation API', () => {
     database.prepare('UPDATE documents SET revision = 2 WHERE id = ?').run(document.id);
     const nextRevision = await request(app())
       .post(`/api/documents/${document.id}/translate`)
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'en' })
       .expect(201);
     expect(nextRevision.body.translation.documentRevision).toBe(2);
@@ -167,6 +172,7 @@ describe('document translation API', () => {
     };
     const failed = await request(app(malformedGenerator))
       .post(`/api/documents/${document.id}/translate`)
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'en' })
       .expect(503);
     expect(calls).toBe(2);
@@ -181,12 +187,14 @@ describe('document translation API', () => {
   it('validates the requested language and confirmed document ID', async () => {
     const invalidLanguage = await request(app())
       .post('/api/documents/not-a-document/translate')
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'fr' })
       .expect(400);
     expect(invalidLanguage.body.error.code).toBe('INVALID_TRANSLATION_REQUEST');
 
     const missingDocument = await request(app())
       .post('/api/documents/not-a-document/translate')
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'en' })
       .expect(404);
     expect(missingDocument.body.error.code).toBe('DOCUMENT_NOT_FOUND');

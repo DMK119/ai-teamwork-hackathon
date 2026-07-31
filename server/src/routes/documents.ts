@@ -24,6 +24,7 @@ import {
   type DocumentDraft,
   type TranslationRecord,
 } from '../contracts';
+import { requireDemoActor, requireResidentAccess } from '../http/demoAccess';
 import { sendApiError } from '../http/errors';
 import {
   MAX_UPLOAD_BYTES,
@@ -39,7 +40,9 @@ import {
 
 interface DocumentDraftRow {
   id: string;
-  case_id: string;
+  resident_id: string;
+  created_by_actor_id: string;
+  discipline: DocumentDraft['discipline'];
   processing_status: 'processing' | 'ready' | 'error';
   document_type: string;
   provider_as_written: string | null;
@@ -61,7 +64,10 @@ interface DocumentDraftRow {
 
 interface DocumentRow {
   id: string;
-  case_id: string;
+  resident_id: string;
+  created_by_actor_id: string;
+  confirmed_by_actor_id: string;
+  discipline: ConfirmedDocument['discipline'];
   document_type: string;
   provider_as_written: string | null;
   specialty_as_written: string | null;
@@ -91,7 +97,7 @@ interface TranslationRow {
 
 const DRAFT_SELECT = `
   SELECT
-    id, case_id, processing_status, document_type, provider_as_written,
+    id, resident_id, created_by_actor_id, discipline, processing_status, document_type, provider_as_written,
     specialty_as_written, document_date_as_written, original_filename,
     mime_type, source_file_url, raw_text, extraction_confidence,
     uncertain_spans_json, provenance_json, proposed_claims_json,
@@ -101,7 +107,8 @@ const DRAFT_SELECT = `
 
 const DOCUMENT_SELECT = `
   SELECT
-    id, case_id, document_type, provider_as_written, specialty_as_written,
+    id, resident_id, created_by_actor_id, confirmed_by_actor_id, discipline,
+    document_type, provider_as_written, specialty_as_written,
     document_date_as_written, original_filename, mime_type, source_file_url,
     raw_text, extraction_confidence, provenance_json, revision, confirmed_at,
     created_at, updated_at
@@ -115,7 +122,9 @@ function parseJson<T>(json: string, schema: z.ZodType<T>): T {
 function mapDraft(row: DocumentDraftRow): DocumentDraft {
   return DocumentDraftSchema.parse({
     id: row.id,
-    caseId: row.case_id,
+    residentId: row.resident_id,
+    createdByActorId: row.created_by_actor_id,
+    discipline: row.discipline,
     processingStatus: row.processing_status,
     documentType: row.document_type,
     providerAsWritten: row.provider_as_written,
@@ -218,7 +227,10 @@ function loadClaims(database: DatabaseSync, documentId: string): ClaimSet {
 function mapDocument(database: DatabaseSync, row: DocumentRow): ConfirmedDocument {
   return ConfirmedDocumentSchema.parse({
     id: row.id,
-    caseId: row.case_id,
+    residentId: row.resident_id,
+    createdByActorId: row.created_by_actor_id,
+    confirmedByActorId: row.confirmed_by_actor_id,
+    discipline: row.discipline,
     documentType: row.document_type,
     providerAsWritten: row.provider_as_written,
     specialtyAsWritten: row.specialty_as_written,
@@ -251,10 +263,13 @@ function mapTranslation(row: TranslationRow, cached: boolean): TranslationRecord
   });
 }
 
-export function getConfirmedDocuments(database: DatabaseSync, caseId: string): ConfirmedDocument[] {
+export function getConfirmedDocuments(
+  database: DatabaseSync,
+  residentId: string
+): ConfirmedDocument[] {
   const rows = database
-    .prepare(`${DOCUMENT_SELECT} WHERE case_id = ? ORDER BY confirmed_at DESC, id`)
-    .all(caseId) as unknown as DocumentRow[];
+    .prepare(`${DOCUMENT_SELECT} WHERE resident_id = ? ORDER BY confirmed_at DESC, id`)
+    .all(residentId) as unknown as DocumentRow[];
   return rows.map((row) => mapDocument(database, row));
 }
 
@@ -442,8 +457,7 @@ export function createDocumentsRouter(
       }
 
       const parsedFields = IngestDocumentFieldsSchema.safeParse({
-        caseId: request.body.caseId,
-        actorType: request.body.actorType,
+        residentId: request.body.residentId,
         documentType: request.body.documentType,
         providerAsWritten: nullableText(request.body.providerAsWritten),
         specialtyAsWritten: nullableText(request.body.specialtyAsWritten),
@@ -453,17 +467,13 @@ export function createDocumentsRouter(
         return sendApiError(response, {
           status: 400,
           code: 'INVALID_DOCUMENT_METADATA',
-          message: 'Check the case, document type, provider, specialty, and document date.',
+          message: 'Check the resident, document type, provider, specialty, and document date.',
         });
       }
 
-      if (!database.prepare('SELECT id FROM care_cases WHERE id = ?').get(parsedFields.data.caseId)) {
-        return sendApiError(response, {
-          status: 404,
-          code: 'CASE_NOT_FOUND',
-          message: 'Care case not found.',
-        });
-      }
+      const actor = requireDemoActor(database, request, response);
+      if (!actor) return;
+      if (!requireResidentAccess(database, actor.id, parsedFields.data.residentId, response)) return;
 
       let validatedUpload;
       try {
@@ -496,15 +506,18 @@ export function createDocumentsRouter(
       database
         .prepare(
           `INSERT INTO document_drafts (
-            id, case_id, processing_status, document_type, provider_as_written,
+            id, resident_id, created_by_actor_id, discipline,
+            processing_status, document_type, provider_as_written,
             specialty_as_written, document_date_as_written, original_filename,
             mime_type, source_file_url, extraction_confidence, expires_at,
             created_at, updated_at
-          ) VALUES (?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, 'medium', ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, 'medium', ?, ?, ?)`
         )
         .run(
           draftId,
-          parsedFields.data.caseId,
+          parsedFields.data.residentId,
+          actor.id,
+          actor.discipline,
           parsedFields.data.documentType,
           parsedFields.data.providerAsWritten,
           parsedFields.data.specialtyAsWritten,
@@ -578,7 +591,7 @@ export function createDocumentsRouter(
           sendApiError(response, {
             status: 500,
             code: 'INGESTION_FAILED',
-            message: 'The document could not be saved. Nothing was added to the case.',
+            message: 'The document could not be saved. Nothing was added to the resident record.',
             retryable: true,
           });
         }
@@ -587,6 +600,8 @@ export function createDocumentsRouter(
   });
 
   router.get('/drafts/:draftId', (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
     cleanupExpiredDrafts(database, config.storagePath, now());
     const row = database
       .prepare(`${DRAFT_SELECT} WHERE id = ?`)
@@ -598,13 +613,16 @@ export function createDocumentsRouter(
         message: 'Document draft not found or expired.',
       });
     }
+    if (!requireResidentAccess(database, actor.id, row.resident_id, response)) return;
     return response.json({ draft: mapDraft(row) });
   });
 
   router.delete('/drafts/:draftId', (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
     const existing = database
-      .prepare('SELECT id FROM document_drafts WHERE id = ?')
-      .get(request.params.draftId);
+      .prepare('SELECT id, resident_id FROM document_drafts WHERE id = ?')
+      .get(request.params.draftId) as { id: string; resident_id: string } | undefined;
     if (!existing) {
       return sendApiError(response, {
         status: 404,
@@ -612,12 +630,15 @@ export function createDocumentsRouter(
         message: 'Document draft not found or expired.',
       });
     }
+    if (!requireResidentAccess(database, actor.id, existing.resident_id, response)) return;
     removeDraftFiles(config.storagePath, request.params.draftId);
     database.prepare('DELETE FROM document_drafts WHERE id = ?').run(request.params.draftId);
     return response.status(204).send();
   });
 
   router.post('/drafts/:draftId/confirm', (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
     cleanupExpiredDrafts(database, config.storagePath, now());
     const row = database
       .prepare(`${DRAFT_SELECT} WHERE id = ?`)
@@ -629,6 +650,7 @@ export function createDocumentsRouter(
         message: 'Document draft not found or expired.',
       });
     }
+    if (!requireResidentAccess(database, actor.id, row.resident_id, response)) return;
     const draft = mapDraft(row);
     if (draft.processingStatus !== 'ready') {
       return sendApiError(response, {
@@ -675,15 +697,19 @@ export function createDocumentsRouter(
       database
         .prepare(
           `INSERT INTO documents (
-            id, case_id, document_type, provider_as_written, specialty_as_written,
+            id, resident_id, created_by_actor_id, confirmed_by_actor_id, discipline,
+            document_type, provider_as_written, specialty_as_written,
             document_date_as_written, original_filename, mime_type, source_file_url,
             raw_text, extraction_confidence, provenance_json, revision,
             confirmed_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
         )
         .run(
           documentId,
-          draft.caseId,
+          draft.residentId,
+          draft.createdByActorId,
+          actor.id,
+          draft.discipline,
           parsedBody.data.metadata.documentType,
           parsedBody.data.metadata.providerAsWritten,
           parsedBody.data.metadata.specialtyAsWritten,
@@ -701,14 +727,14 @@ export function createDocumentsRouter(
       insertClaims(database, documentId, parsedBody.data.claims);
       database
         .prepare(
-          `INSERT INTO activity_log (id, case_id, actor_type, action, target_id, created_at)
+          `INSERT INTO activity_log (id, resident_id, actor_id, action, target_id, created_at)
            VALUES (?, ?, ?, 'document_confirmed', ?, ?)`
         )
-        .run(uuid(), draft.caseId, parsedBody.data.actorType, documentId, timestamp);
+        .run(uuid(), draft.residentId, actor.id, documentId, timestamp);
       database.prepare('DELETE FROM document_drafts WHERE id = ?').run(draft.id);
       database
-        .prepare('UPDATE care_cases SET updated_at = ? WHERE id = ?')
-        .run(timestamp, draft.caseId);
+        .prepare('UPDATE residents SET updated_at = ? WHERE id = ?')
+        .run(timestamp, draft.residentId);
 
       fs.renameSync(originalSourcePath, confirmedSourcePath);
       fileMoved = true;
@@ -744,6 +770,8 @@ export function createDocumentsRouter(
   });
 
   router.post('/:documentId/translate', async (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
     const parsedBody = TranslationRequestSchema.safeParse(request.body);
     if (!parsedBody.success) {
       return sendApiError(response, {
@@ -761,6 +789,7 @@ export function createDocumentsRouter(
         message: 'Confirmed document not found.',
       });
     }
+    if (!requireResidentAccess(database, actor.id, document.residentId, response)) return;
 
     const findCached = () =>
       database
@@ -827,6 +856,8 @@ export function createDocumentsRouter(
   });
 
   router.get('/:documentId', (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
     const document = getConfirmedDocument(database, request.params.documentId);
     if (!document) {
       return sendApiError(response, {
@@ -835,6 +866,7 @@ export function createDocumentsRouter(
         message: 'Confirmed document not found.',
       });
     }
+    if (!requireResidentAccess(database, actor.id, document.residentId, response)) return;
     return response.json({ document });
   });
 

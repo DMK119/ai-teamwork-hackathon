@@ -12,8 +12,8 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:unit": "vitest run src/__tests__/contracts.test.ts src/__tests__/translation.test.ts",
-    "test:integration": "vitest run src/__tests__/foundation.integration.test.ts src/__tests__/documents.integration.test.ts src/__tests__/translations.integration.test.ts",
+    "test:unit": "vitest run src/__tests__/contracts.test.ts src/__tests__/translation.test.ts src/__tests__/reconciliation.test.ts",
+    "test:integration": "vitest run src/__tests__/foundation.integration.test.ts src/__tests__/documents.integration.test.ts src/__tests__/translations.integration.test.ts src/__tests__/reconciliation.integration.test.ts",
     "fixtures:generate": "node scripts/generate-fixtures.mjs",
     "demo:reset": "tsx src/scripts/resetDemo.ts"
   },

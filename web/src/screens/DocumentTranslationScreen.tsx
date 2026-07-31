@@ -75,10 +75,12 @@ function SourcePair({
 
 export default function DocumentTranslationScreen({
   documentId,
+  actorId,
   initialLanguage,
   onBack,
 }: {
   documentId: string;
+  actorId: string;
   initialLanguage: Language;
   onBack: () => void;
 }) {
@@ -90,12 +92,12 @@ export default function DocumentTranslationScreen({
   const [translationError, setTranslationError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchDocument(documentId)
+    fetchDocument(documentId, actorId)
       .then(setDocument)
       .catch((error) =>
         setLoadError(apiErrorMessage(error, 'This confirmed document could not be opened.'))
       );
-  }, [documentId]);
+  }, [actorId, documentId]);
 
   const loadTranslation = useCallback(
     async (requestedLanguage: Language) => {
@@ -103,7 +105,7 @@ export default function DocumentTranslationScreen({
       setLoadingLanguage(requestedLanguage);
       setTranslationError(null);
       try {
-        const translated = await translateDocument(documentId, requestedLanguage);
+        const translated = await translateDocument(documentId, requestedLanguage, actorId);
         setTranslations((current) => ({ ...current, [requestedLanguage]: translated }));
       } catch (error) {
         setTranslationError(
@@ -113,7 +115,7 @@ export default function DocumentTranslationScreen({
         setLoadingLanguage((current) => (current === requestedLanguage ? null : current));
       }
     },
-    [documentId, translations]
+    [actorId, documentId, translations]
   );
 
   useEffect(() => {
@@ -136,7 +138,7 @@ export default function DocumentTranslationScreen({
               <Text style={styles.errorTitle}>Document unavailable</Text>
               <Text style={styles.errorText}>{loadError}</Text>
               <Pressable accessibilityRole="button" onPress={onBack} style={styles.outlineButton}>
-                <Text style={styles.outlineButtonText}>Back to case</Text>
+                <Text style={styles.outlineButtonText}>Back to resident</Text>
               </Pressable>
             </>
           ) : (
@@ -156,7 +158,7 @@ export default function DocumentTranslationScreen({
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to case</Text>
+            <Text style={styles.backText}>← Back to resident</Text>
           </Pressable>
 
           <Text style={styles.eyebrow}>CONFIRMED SOURCE · REVISION {document.revision}</Text>

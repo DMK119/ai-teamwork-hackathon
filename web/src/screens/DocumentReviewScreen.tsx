@@ -21,7 +21,6 @@ import {
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
-  CareMode,
   ClaimSet,
   DocumentDraft,
   DocumentMetadata,
@@ -48,12 +47,12 @@ function valueAtPath(claims: ClaimSet, fieldPath: string): unknown {
 
 export default function DocumentReviewScreen({
   draftId,
-  actorType,
+  actorId,
   onCancel,
   onFinished,
 }: {
   draftId: string;
-  actorType: CareMode;
+  actorId: string;
   onCancel: () => void;
   onFinished: () => void;
 }) {
@@ -65,7 +64,7 @@ export default function DocumentReviewScreen({
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    fetchDraft(draftId)
+    fetchDraft(draftId, actorId)
       .then((loadedDraft) => {
         setDraft(loadedDraft);
         setMetadata({
@@ -79,7 +78,7 @@ export default function DocumentReviewScreen({
       .catch((error) =>
         setLoadingError(apiErrorMessage(error, 'This draft could not be opened.'))
       );
-  }, [draftId]);
+  }, [actorId, draftId]);
 
   const unresolved = useMemo(() => {
     if (!draft || !claims) return [];
@@ -111,7 +110,7 @@ export default function DocumentReviewScreen({
     setSubmitting(true);
     setActionError(null);
     try {
-      await deleteDraft(draftId);
+      await deleteDraft(draftId, actorId);
       onCancel();
     } catch (error) {
       setActionError(apiErrorMessage(error, 'The draft could not be discarded.'));
@@ -126,7 +125,7 @@ export default function DocumentReviewScreen({
     try {
       await confirmDraft({
         draftId,
-        actorType,
+        actorId,
         metadata,
         claims,
         resolvedUncertainties: draft.uncertainSpans.map((span) => ({
@@ -151,7 +150,7 @@ export default function DocumentReviewScreen({
               <Text style={styles.errorTitle}>Draft unavailable</Text>
               <Text style={styles.errorText}>{loadingError}</Text>
               <Pressable accessibilityRole="button" onPress={onCancel} style={styles.secondaryButton}>
-                <Text style={styles.secondaryText}>Back to case</Text>
+                <Text style={styles.secondaryText}>Back to resident</Text>
               </Pressable>
             </>
           ) : (
@@ -174,7 +173,7 @@ export default function DocumentReviewScreen({
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onCancel} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to case</Text>
+            <Text style={styles.backText}>← Back to resident</Text>
           </Pressable>
 
           <Text style={styles.eyebrow}>HUMAN CONFIRMATION REQUIRED</Text>
@@ -182,7 +181,7 @@ export default function DocumentReviewScreen({
             Check the source before confirming
           </Text>
           <Text style={styles.intro}>
-            Edit anything that does not match the source. The extracted wording is not part of the case
+            Edit anything that does not match the source. The extracted wording is not part of the resident record
             until you confirm it.
           </Text>
 

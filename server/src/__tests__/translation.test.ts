@@ -23,7 +23,10 @@ const fixtureConfig: AppConfig = {
 
 const document: ConfirmedDocument = {
   id: 'document-translation-test',
-  caseId: 'case-b-translation',
+  residentId: 'resident-b-translation',
+  createdByActorId: 'caregiver-demo',
+  confirmedByActorId: 'caregiver-demo',
+  discipline: null,
   documentType: 'laboratory_result',
   providerAsWritten: 'Harbour Hospital',
   specialtyAsWritten: 'General medicine',

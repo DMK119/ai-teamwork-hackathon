@@ -2,82 +2,116 @@ import { expect, test, type Page } from '@playwright/test';
 
 async function startWorkspace(
   page: Page,
-  options: { mode: 'self' | 'caregiver'; language: 'en' | 'zh-CN' }
+  options: {
+    mode: 'self' | 'caregiver' | 'specialist';
+    language: 'en' | 'zh-CN';
+    discipline?: 'registered_nurse' | 'physiotherapy' | 'dietetics' | 'general_practice';
+  }
 ) {
   await page.goto('/');
   await expect(page.getByTestId('safety-banner')).toContainText('Not medical advice');
-
   await page.getByTestId(`mode-${options.mode}`).click();
+  if (options.mode === 'specialist') {
+    await page.getByTestId(`discipline-${options.discipline ?? 'registered_nurse'}`).click();
+  }
   await page.getByTestId(`language-${options.language}`).click();
-  await page.getByRole('button', { name: 'Continue to synthetic cases' }).click();
-  await expect(page.getByRole('heading', { name: 'Synthetic care cases' })).toBeVisible();
+  const buttonName =
+    options.mode === 'self'
+      ? 'Open my care record'
+      : options.mode === 'caregiver'
+        ? 'View people I support'
+        : 'View assigned residents';
+  await page.getByRole('button', { name: buttonName }).click();
 }
 
-test('self-managed onboarding opens all four synthetic cases', async ({ page }) => {
+test('self-managed onboarding exposes only the person’s own record', async ({ page }) => {
   await startWorkspace(page, { mode: 'self', language: 'en' });
-  await expect(page.getByText('Managing my care', { exact: true })).toBeVisible();
-  await expect(page.getByText('4 SYNTHETIC CASES')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'My care record' })).toBeVisible();
+  await expect(page.getByText('1 RESIDENT')).toBeVisible();
+  await expect(page.getByTestId('resident-card-resident-a-medication')).toBeVisible();
+  await expect(page.getByTestId('resident-card-resident-b-translation')).toHaveCount(0);
 
-  const cases = [
-    ['case-a-medication', 'Medication questions'],
-    ['case-b-translation', 'Plain-language translation'],
-    ['case-c-follow-up', 'Follow-up question'],
-    ['case-d-uncertainty', 'Check an unclear scan'],
+  await page.getByTestId('resident-card-resident-a-medication').click();
+  await expect(page.getByRole('heading', { name: 'Margaret Lewis' })).toBeVisible();
+  await expect(page.getByText('Banksia · Room 12', { exact: true }).last()).toBeVisible();
+});
+
+test('caregiver sees and opens every linked resident', async ({ page }) => {
+  await startWorkspace(page, { mode: 'caregiver', language: 'zh-CN' });
+  await expect(page.getByRole('heading', { name: 'People I support' })).toBeVisible();
+  await expect(page.getByText('3 RESIDENTS')).toBeVisible();
+
+  const residents = [
+    ['resident-b-translation', 'Wei Li'],
+    ['resident-c-follow-up', 'George Patel'],
+    ['resident-d-uncertainty', 'Evelyn Hart'],
   ] as const;
-
-  for (const [caseId, heading] of cases) {
-    await page.getByTestId(`case-card-${caseId}`).click();
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
-    await expect(page.getByTestId('safety-banner').last()).toBeVisible();
-    await page.getByRole('button', { name: 'Back to synthetic cases' }).click();
+  for (const [residentId, name] of residents) {
+    await page.getByTestId(`resident-card-${residentId}`).click();
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+    await expect(page.getByTestId('resident-language-value')).toHaveText('简体中文');
+    await page.getByRole('button', { name: 'Back to residents' }).click();
   }
 });
 
-test('caregiver onboarding keeps Simplified Chinese as the explanation language', async ({ page }) => {
-  await startWorkspace(page, { mode: 'caregiver', language: 'zh-CN' });
-  await expect(page.getByText('Helping someone', { exact: true })).toBeVisible();
+test('specialist chooses a discipline and opens every assigned resident', async ({ page }) => {
+  await startWorkspace(page, {
+    mode: 'specialist',
+    language: 'en',
+    discipline: 'physiotherapy',
+  });
+  await expect(page.getByRole('heading', { name: 'Assigned residents' })).toBeVisible();
+  await expect(page.getByText('Care specialist · physiotherapy')).toBeVisible();
+  await expect(page.getByText('4 RESIDENTS')).toBeVisible();
 
-  await page.getByTestId('case-card-case-b-translation').click();
-  await expect(page.getByRole('heading', { name: 'Plain-language translation' })).toBeVisible();
-  await expect(page.getByTestId('case-language-value')).toHaveText('简体中文');
-  await expect(page.getByText(/Medicine names, doses, dates, and measured values/)).toBeVisible();
+  for (const [residentId, name] of [
+    ['resident-a-medication', 'Margaret Lewis'],
+    ['resident-b-translation', 'Wei Li'],
+    ['resident-c-follow-up', 'George Patel'],
+    ['resident-d-uncertainty', 'Evelyn Hart'],
+  ] as const) {
+    await page.getByTestId(`resident-card-${residentId}`).click();
+    await expect(page.getByRole('heading', { name })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to residents' }).click();
+  }
 });
 
 test('onboarding controls work by keyboard and show a visible focus treatment', async ({ page }) => {
   await page.goto('/');
-
-  const caregiver = page.getByTestId('mode-caregiver');
-  await caregiver.focus();
-  await expect(caregiver).toHaveCSS('border-color', 'rgb(197, 106, 19)');
+  const specialist = page.getByTestId('mode-specialist');
+  await specialist.focus();
+  await expect(specialist).toHaveCSS('border-color', 'rgb(197, 106, 19)');
   await page.keyboard.press('Enter');
-  await expect(caregiver).toHaveAttribute('aria-checked', 'true');
+  await expect(specialist).toHaveAttribute('aria-checked', 'true');
 
-  const chinese = page.getByTestId('language-zh-CN');
-  await chinese.focus();
+  const gp = page.getByTestId('discipline-general_practice');
+  await gp.focus();
   await page.keyboard.press('Enter');
-  await expect(chinese).toHaveAttribute('aria-checked', 'true');
+  await expect(gp).toHaveAttribute('aria-checked', 'true');
 
-  const continueButton = page.getByRole('button', { name: 'Continue to synthetic cases' });
+  const continueButton = page.getByRole('button', { name: 'View assigned residents' });
+  await expect(continueButton).toBeEnabled();
   await continueButton.focus();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'Synthetic care cases' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Assigned residents' })).toBeVisible();
 });
 
 test('core screens do not overflow at phone width or simulated 200% zoom', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await startWorkspace(page, { mode: 'self', language: 'en' });
-
-  const phoneOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
-  );
-  expect(phoneOverflow).toBe(false);
+  await startWorkspace(page, { mode: 'caregiver', language: 'en' });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+    )
+  ).toBe(false);
 
   await page.setViewportSize({ width: 640, height: 800 });
   await page.evaluate(() => {
     document.documentElement.style.zoom = '2';
   });
-  const zoomOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
-  );
-  expect(zoomOverflow).toBe(false);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth > document.documentElement.clientWidth + 1
+    )
+  ).toBe(false);
 });
