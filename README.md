@@ -16,8 +16,8 @@ medicine.
   - Family caregiver: a caregiver sees all linked residents.
   - Facility staff / specialist: RN, physiotherapy, dietetics, GP, pharmacy,
     and coordinator personas see their assigned residents.
-- In-the-moment capture by photo, PDF, DOCX, typed observation, or short voice
-  memo.
+- In-the-moment capture using the device camera or microphone, with photo,
+  audio-file, PDF, DOCX, and typed-observation fallbacks.
 - Human confirmation before any extracted content enters the case file.
 - Original wording and source citations on every structured case-file entry.
 - English and Simplified Chinese explanations that preserve medicine names,
@@ -93,6 +93,14 @@ draft, three reconciliation signals, and prior conference/action history.
 Fixture mode does not call Mistral and requires no internet connection. The UI
 always labels the workspace as demo data, source-backed, and not medical
 advice.
+
+Choose **Take or add photo** to open an in-app camera preview and take a JPEG,
+or choose **Voice memo** to record through the microphone for up to 60 seconds.
+The browser asks for device permission at the moment capture starts and releases
+the camera or microphone after capture, cancellation, or navigation. Direct
+device capture requires a secure browser context; `localhost` is supported for
+local development. Existing photo and audio files remain available as a
+fallback when a device is unavailable or permission is denied.
 
 ## Mistral processing
 

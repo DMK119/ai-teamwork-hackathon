@@ -10,6 +10,10 @@ import {
 } from 'react-native';
 
 import { apiErrorMessage, ingestDocument } from '../api/client';
+import {
+  PhotoCaptureInput,
+  VoiceRecorderInput,
+} from '../components/DeviceCaptureControls';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
@@ -82,6 +86,7 @@ export default function UploadDocumentScreen({
   const [documentDate, setDocumentDate] = useState('');
   const [typedText, setTypedText] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [mediaDurationSeconds, setMediaDurationSeconds] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,6 +94,7 @@ export default function UploadDocumentScreen({
     setCaptureKind(kind);
     setCaptureContext(defaultContext(kind));
     setFile(null);
+    setMediaDurationSeconds(null);
     setError(null);
     if (kind !== 'document') setDocumentType('other');
   };
@@ -116,7 +122,7 @@ export default function UploadDocumentScreen({
         actorId,
         captureKind,
         captureContext,
-        mediaDurationSeconds: captureKind === 'voice' ? 30 : null,
+        mediaDurationSeconds: captureKind === 'voice' ? mediaDurationSeconds : null,
         typedText: captureKind === 'typed' ? typedText.trim() : null,
         metadata,
         file,
@@ -134,12 +140,7 @@ export default function UploadDocumentScreen({
     }
   };
 
-  const fileAccept =
-    captureKind === 'photo'
-      ? '.jpg,.jpeg,.png,image/jpeg,image/png'
-      : captureKind === 'voice'
-        ? '.wav,.mp3,.m4a,.webm,audio/wav,audio/mpeg,audio/mp4,audio/webm'
-        : '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const sourceMissing = captureKind !== 'typed' && !file;
 
   return (
     <View style={styles.page}>
@@ -237,25 +238,25 @@ export default function UploadDocumentScreen({
                   value={typedText}
                 />
               </>
+            ) : captureKind === 'photo' ? (
+              <PhotoCaptureInput file={file} onChange={setFile} />
+            ) : captureKind === 'voice' ? (
+              <VoiceRecorderInput
+                durationSeconds={mediaDurationSeconds}
+                file={file}
+                fileInputLabel="Choose capture source"
+                fileInputTestId="capture-file"
+                onChange={(nextFile, duration) => {
+                  setFile(nextFile);
+                  setMediaDurationSeconds(duration);
+                }}
+              />
             ) : (
               <>
-                <Text style={styles.label}>
-                  {captureKind === 'voice'
-                    ? 'Audio file · up to 60 seconds and 10 MB'
-                    : captureKind === 'photo'
-                      ? 'Camera or photo library'
-                      : 'PDF or DOCX · up to 25 MB'}
-                </Text>
+                <Text style={styles.label}>PDF or DOCX · up to 25 MB</Text>
                 <input
-                  accept={fileAccept}
+                  accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   aria-label="Choose capture source"
-                  capture={
-                    captureKind === 'photo'
-                      ? 'environment'
-                      : captureKind === 'voice'
-                        ? 'user'
-                        : undefined
-                  }
                   data-testid="capture-file"
                   onChange={(event) => setFile(event.currentTarget.files?.[0] ?? null)}
                   style={nativeControlStyle}
@@ -300,9 +301,9 @@ export default function UploadDocumentScreen({
           <View style={styles.actions}>
             <Pressable
               accessibilityRole="button"
-              disabled={submitting}
+              disabled={submitting || sourceMissing}
               onPress={submit}
-              style={styles.primaryButton}
+              style={[styles.primaryButton, sourceMissing && styles.disabledButton]}
               testID="process-capture"
             >
               {submitting ? (
@@ -430,6 +431,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
   },
   primaryText: { color: colors.primaryText, fontSize: 18, fontWeight: '800' },
+  disabledButton: { opacity: 0.55 },
   secondaryButton: {
     ...touchTarget,
     justifyContent: 'center',

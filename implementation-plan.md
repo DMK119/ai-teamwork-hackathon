@@ -118,11 +118,15 @@ Exit review:
 
 - Add a prominent **Capture observation** action to resident profiles.
 - Support:
-  - Camera photo.
+  - In-app camera preview and shutter using the device camera.
   - Existing photo upload.
   - PDF/DOCX.
-  - Short voice memo.
+  - In-app microphone recording with an automatic 60-second stop.
+  - Existing audio-file upload.
   - Brief typed observation.
+- Request camera or microphone permission only when capture starts, release the
+  device stream after capture or navigation, and keep file fallbacks available
+  for unsupported browsers or denied permissions.
 - Automatically attach resident, staff discipline, author, and timestamp.
 - Use direct extraction for digital files.
 - Use Mistral OCR for scanned text and handwriting.
@@ -137,7 +141,8 @@ Exit review:
 Exit review:
 
 - Integration tests cover every media route, file validation, audio limits, model failures, deletion, expiry, and atomic confirmation.
-- E2E captures a handwritten note and a voice memo.
+- E2E captures from synthetic camera and microphone streams, covers permission
+  denial, and retains the handwritten-note and uploaded-voice journeys.
 - Review capture time, touch targets, correction workflow, and privacy copy.
 - Publish the stage review, create one focused stage commit, then continue.
 

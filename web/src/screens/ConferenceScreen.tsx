@@ -17,6 +17,7 @@ import {
   sourceUrl,
   updateActionItemStatus,
 } from '../api/client';
+import { VoiceRecorderInput } from '../components/DeviceCaptureControls';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
@@ -85,6 +86,7 @@ export default function ConferenceScreen({
   const [noteKind, setNoteKind] = useState<ConferenceNoteKind>('typed');
   const [typedNotes, setTypedNotes] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const [mediaDurationSeconds, setMediaDurationSeconds] = useState<number | null>(null);
   const [correctedNotes, setCorrectedNotes] = useState('');
   const [decisions, setDecisions] = useState<ConferenceDecisionProposal[]>([]);
   const [actionItems, setActionItems] = useState<ConferenceActionProposal[]>([]);
@@ -136,7 +138,7 @@ export default function ConferenceScreen({
         actorId,
         noteKind,
         typedNotes: noteKind === 'typed' ? typedNotes.trim() : null,
-        mediaDurationSeconds: noteKind === 'voice' ? 30 : null,
+        mediaDurationSeconds: noteKind === 'voice' ? mediaDurationSeconds : null,
         file: noteKind === 'voice' ? file : null,
       });
       applyConference(processed);
@@ -286,6 +288,7 @@ export default function ConferenceScreen({
                     onPress={() => {
                       setNoteKind(value);
                       setFile(null);
+                      setMediaDurationSeconds(null);
                     }}
                     style={[
                       styles.modeButton,
@@ -321,27 +324,34 @@ export default function ConferenceScreen({
               ) : (
                 <>
                   <Text style={styles.label}>Voice memo · up to 60 seconds</Text>
-                  <input
-                    accept=".wav,.mp3,.m4a,.webm,audio/wav,audio/mpeg,audio/mp4,audio/webm"
-                    aria-label="Choose conference voice memo"
-                    data-testid="conference-voice-file"
+                  <VoiceRecorderInput
                     disabled={!canCoordinate}
-                    onChange={(event) =>
-                      setFile(event.currentTarget.files?.[0] ?? null)
-                    }
-                    style={{ ...nativeControlStyle, padding: 8 }}
-                    type="file"
+                    durationSeconds={mediaDurationSeconds}
+                    file={file}
+                    fileInputLabel="Choose conference voice memo"
+                    fileInputTestId="conference-voice-file"
+                    onChange={(nextFile, duration) => {
+                      setFile(nextFile);
+                      setMediaDurationSeconds(duration);
+                    }}
+                    testIdPrefix="conference-"
                   />
-                  {file ? <Text style={styles.helperText}>Selected: {file.name}</Text> : null}
                 </>
               )}
               <Pressable
                 accessibilityRole="button"
-                disabled={!canCoordinate || working}
+                disabled={
+                  !canCoordinate ||
+                  working ||
+                  (noteKind === 'voice' && !file)
+                }
                 onPress={processNotes}
                 style={[
                   styles.primaryButton,
-                  (!canCoordinate || working) && styles.disabledButton,
+                  (!canCoordinate ||
+                    working ||
+                    (noteKind === 'voice' && !file)) &&
+                    styles.disabledButton,
                 ]}
                 testID="process-conference-notes"
               >

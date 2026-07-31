@@ -109,6 +109,10 @@ test('coordinator confirms conference outcomes, completes an action, and creates
   await expect(page.getByTestId('conference-status')).toHaveText(
     'NOTES NOT YET PROCESSED'
   );
+  await page.getByTestId('conference-note-kind-voice').click();
+  await expect(page.getByTestId('conference-start-recording')).toBeVisible();
+  await expect(page.getByTestId('conference-voice-file')).toBeVisible();
+  await page.getByTestId('conference-note-kind-typed').click();
 
   const notes = [
     'Decision: Weight-loss follow-up was discussed with the care team.',
