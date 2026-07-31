@@ -1,7 +1,14 @@
-const express = require('express');
-const db = require('../db');
+import { Router } from 'express';
+import db from '../db';
 
-const router = express.Router();
+const router = Router();
+
+interface NoteRow {
+  key_observations: string | null;
+  flags: string | null;
+  family_visible: number;
+  [key: string]: unknown;
+}
 
 router.get('/', (req, res) => {
   const residents = db.prepare('SELECT * FROM residents').all();
@@ -24,7 +31,7 @@ router.get('/:id/notes', (req, res) => {
   } else {
     notes = db.prepare('SELECT * FROM notes WHERE resident_id = ? ORDER BY created_at DESC').all(req.params.id);
   }
-  const parsed = notes.map((n) => ({
+  const parsed = (notes as unknown as NoteRow[]).map((n) => ({
     ...n,
     key_observations: JSON.parse(n.key_observations || '[]'),
     flags: JSON.parse(n.flags || '[]'),
@@ -40,4 +47,4 @@ router.get('/:id/activity', (req, res) => {
   res.json(rows);
 });
 
-module.exports = router;
+export default router;

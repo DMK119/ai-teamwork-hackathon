@@ -9,16 +9,65 @@
 // Section 3.4/4.2/4.3 — verify against current docs if a call starts failing,
 // the plan itself flags these as close-but-verify.
 
-const axios = require('axios');
-const FormData = require('form-data');
+import axios, { type AxiosInstance } from 'axios';
+import FormData from 'form-data';
 
 const BASE_URL = 'https://api.mistral.ai';
 
-function hasApiKey() {
+export interface StructuredNote {
+  summary: string;
+  key_observations: string[];
+  flags: string[];
+  discipline: string;
+}
+
+export interface ResidentNote {
+  id: string;
+  discipline: string;
+  summary: string;
+  key_observations: string[];
+  flags: string[];
+  sourceFileUrl?: string | null;
+  createdAt: string;
+}
+
+export interface ChatHistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+export interface SearchArgs {
+  discipline?: 'nursing' | 'medical' | 'physio' | 'dietetics' | 'other';
+}
+
+interface ToolCall {
+  id: string;
+  function: {
+    name: string;
+    arguments?: string;
+  };
+}
+
+interface MistralMessage {
+  role: string;
+  content: string;
+  tool_calls?: ToolCall[];
+}
+
+interface ChatResponse {
+  choices: Array<{ message: MistralMessage }>;
+}
+
+interface OcrResponse {
+  pages?: Array<{ markdown?: string }>;
+  [key: string]: unknown;
+}
+
+export function hasApiKey(): boolean {
   return Boolean(process.env.MISTRAL_API_KEY);
 }
 
-function client() {
+function client(): AxiosInstance {
   return axios.create({
     baseURL: BASE_URL,
     headers: { Authorization: `Bearer ${process.env.MISTRAL_API_KEY}` },
@@ -26,31 +75,47 @@ function client() {
   });
 }
 
-async function safeCall(label, fn, mockValue) {
+async function safeCall<T>(
+  label: string,
+  fn: () => Promise<T>,
+  mockValue: T
+): Promise<T> {
   if (!hasApiKey()) {
     console.warn(`[mistral:mock] MISTRAL_API_KEY not set, returning mock for "${label}"`);
     return mockValue;
   }
   try {
     return await fn();
-  } catch (err) {
-    console.error(`[mistral:error] "${label}" failed, falling back to mock:`, err.response?.data || err.message);
+  } catch (err: unknown) {
+    const error = err as {
+      response?: { data?: unknown };
+      message?: string;
+    };
+    console.error(`[mistral:error] "${label}" failed, falling back to mock:`, error.response?.data || error.message);
     return mockValue;
   }
 }
 
 // --- OCR: photo / scanned PDF -> text -------------------------------------
 
-async function ocrExtract({ base64, mimeType, isPdf }) {
+export async function ocrExtract({
+  base64,
+  mimeType,
+  isPdf,
+}: {
+  base64: string;
+  mimeType: string;
+  isPdf: boolean;
+}): Promise<{ text: string; raw: OcrResponse | null }> {
   const dataUrl = `data:${mimeType};base64,${base64}`;
   const document = isPdf
     ? { type: 'document_url', document_url: dataUrl }
     : { type: 'image_url', image_url: dataUrl };
 
-  return safeCall(
+  return safeCall<{ text: string; raw: OcrResponse | null }>(
     'ocr.process',
     async () => {
-      const { data } = await client().post('/v1/ocr', {
+      const { data } = await client().post<OcrResponse>('/v1/ocr', {
         model: 'mistral-ocr-latest',
         document,
         include_image_base64: false,
@@ -67,11 +132,19 @@ async function ocrExtract({ base64, mimeType, isPdf }) {
 
 // --- Vision: messy whiteboard / mixed content photo ------------------------
 
-async function visionDescribe({ base64, mimeType, prompt }) {
+export async function visionDescribe({
+  base64,
+  mimeType,
+  prompt,
+}: {
+  base64: string;
+  mimeType: string;
+  prompt?: string;
+}): Promise<string> {
   return safeCall(
     'chat.complete (pixtral vision)',
     async () => {
-      const { data } = await client().post('/v1/chat/completions', {
+      const { data } = await client().post<ChatResponse>('/v1/chat/completions', {
         model: 'pixtral-large-latest',
         messages: [
           {
@@ -96,14 +169,22 @@ async function visionDescribe({ base64, mimeType, prompt }) {
 
 // --- Voxtral: audio -> text --------------------------------------------------
 
-async function transcribeAudio({ buffer, filename, mimeType }) {
+export async function transcribeAudio({
+  buffer,
+  filename,
+  mimeType,
+}: {
+  buffer: Buffer;
+  filename: string;
+  mimeType: string;
+}): Promise<string> {
   return safeCall(
     'audio.transcriptions',
     async () => {
       const form = new FormData();
       form.append('model', 'voxtral-mini-latest');
       form.append('file', buffer, { filename, contentType: mimeType });
-      const { data } = await client().post('/v1/audio/transcriptions', form, {
+      const { data } = await client().post<{ text: string }>('/v1/audio/transcriptions', form, {
         headers: { ...form.getHeaders(), Authorization: `Bearer ${process.env.MISTRAL_API_KEY}` },
       });
       return data.text;
@@ -114,7 +195,13 @@ async function transcribeAudio({ buffer, filename, mimeType }) {
 
 // --- Structuring: raw text -> {summary, key_observations, flags} -----------
 
-async function structureNote({ discipline, extractedText }) {
+export async function structureNote({
+  discipline,
+  extractedText,
+}: {
+  discipline: string;
+  extractedText: string;
+}): Promise<StructuredNote> {
   const mock = {
     summary: extractedText.slice(0, 140),
     key_observations: [extractedText.slice(0, 140)],
@@ -125,7 +212,7 @@ async function structureNote({ discipline, extractedText }) {
   return safeCall(
     'chat.complete (structure note)',
     async () => {
-      const { data } = await client().post('/v1/chat/completions', {
+      const { data } = await client().post<ChatResponse>('/v1/chat/completions', {
         model: 'mistral-small-latest',
         response_format: { type: 'json_object' },
         messages: [
@@ -140,7 +227,7 @@ async function structureNote({ discipline, extractedText }) {
           },
         ],
       });
-      return JSON.parse(data.choices[0].message.content);
+      return JSON.parse(data.choices[0].message.content) as StructuredNote;
     },
     mock
   );
@@ -148,11 +235,11 @@ async function structureNote({ discipline, extractedText }) {
 
 // --- Nurse-facing full case summary -----------------------------------------
 
-async function nurseSummary(notes) {
+export async function nurseSummary(notes: ResidentNote[]): Promise<string> {
   return safeCall(
     'chat.complete (nurse summary)',
     async () => {
-      const { data } = await client().post('/v1/chat/completions', {
+      const { data } = await client().post<ChatResponse>('/v1/chat/completions', {
         model: 'mistral-medium-latest',
         messages: [
           {
@@ -169,7 +256,7 @@ async function nurseSummary(notes) {
   );
 }
 
-function mockNurseSummary(notes) {
+function mockNurseSummary(notes: ResidentNote[]): string {
   if (notes.length === 0) return 'No notes recorded for this resident yet.';
   const lines = notes.map((n) => `- ${n.summary} [note:${n.id}]`);
   return `[MOCK SUMMARY - add MISTRAL_API_KEY for a real cross-disciplinary briefing]\n\n${lines.join('\n')}`;
@@ -177,11 +264,11 @@ function mockNurseSummary(notes) {
 
 // --- Family-facing plain-language summary -----------------------------------
 
-async function familySummary(notes) {
+export async function familySummary(notes: ResidentNote[]): Promise<string> {
   return safeCall(
     'chat.complete (family summary)',
     async () => {
-      const { data } = await client().post('/v1/chat/completions', {
+      const { data } = await client().post<ChatResponse>('/v1/chat/completions', {
         model: 'mistral-small-latest',
         messages: [
           {
@@ -220,8 +307,18 @@ const SEARCH_TOOL = {
   },
 };
 
-async function agentChat({ persona, message, history, toolImpl }) {
-  const messages = [
+export async function agentChat({
+  persona,
+  message,
+  history,
+  toolImpl,
+}: {
+  persona: string;
+  message: string;
+  history: ChatHistoryMessage[];
+  toolImpl: (args: SearchArgs) => ResidentNote[];
+}): Promise<string> {
+  const messages: unknown[] = [
     { role: 'system', content: persona },
     ...history,
     { role: 'user', content: message },
@@ -230,7 +327,7 @@ async function agentChat({ persona, message, history, toolImpl }) {
   return safeCall(
     'chat.complete (agent)',
     async () => {
-      let response = await client().post('/v1/chat/completions', {
+      let response = await client().post<ChatResponse>('/v1/chat/completions', {
         model: 'mistral-medium-latest',
         messages,
         tools: [SEARCH_TOOL],
@@ -251,7 +348,7 @@ async function agentChat({ persona, message, history, toolImpl }) {
             content: JSON.stringify(result),
           });
         }
-        response = await client().post('/v1/chat/completions', {
+        response = await client().post<ChatResponse>('/v1/chat/completions', {
           model: 'mistral-medium-latest',
           messages,
         });
@@ -264,21 +361,13 @@ async function agentChat({ persona, message, history, toolImpl }) {
   );
 }
 
-function mockAgentReply(message, toolImpl) {
+function mockAgentReply(
+  message: string,
+  toolImpl: (args: SearchArgs) => ResidentNote[]
+): string {
   const notes = toolImpl({});
   if (notes.length === 0) {
     return "[MOCK AGENT - add MISTRAL_API_KEY for real answers] I don't have any notes for this resident yet.";
   }
   return `[MOCK AGENT - add MISTRAL_API_KEY for real answers] Based on ${notes.length} note(s) on file, here's what's recorded: ${notes[0].summary} [note:${notes[0].id}]`;
 }
-
-module.exports = {
-  hasApiKey,
-  ocrExtract,
-  visionDescribe,
-  transcribeAudio,
-  structureNote,
-  nurseSummary,
-  familySummary,
-  agentChat,
-};

@@ -1,16 +1,16 @@
-require('dotenv').config();
-require('./seed');
+import 'dotenv/config';
+import './seed';
 
-const path = require('path');
-const express = require('express');
-const cors = require('cors');
+import path from 'node:path';
+import cors from 'cors';
+import express from 'express';
 
-const mistral = require('./lib/mistral');
-const residentsRouter = require('./routes/residents');
-const uploadRouter = require('./routes/upload');
-const notesRouter = require('./routes/notes');
-const reportsRouter = require('./routes/reports');
-const agentsRouter = require('./routes/agents');
+import * as mistral from './lib/mistral';
+import agentsRouter from './routes/agents';
+import notesRouter from './routes/notes';
+import reportsRouter from './routes/reports';
+import residentsRouter from './routes/residents';
+import uploadRouter from './routes/upload';
 
 const app = express();
 const PORT = process.env.PORT || 4000;

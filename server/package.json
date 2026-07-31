@@ -7,8 +7,10 @@
     "node": ">=22.5.0"
   },
   "scripts": {
-    "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "start": "tsx src/index.ts",
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "axios": "^1.7.7",
@@ -20,5 +22,14 @@
     "multer": "^2.0.0",
     "pdf-parse": "^1.1.1",
     "uuid": "^11.0.3"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^5.0.3",
+    "@types/multer": "^2.0.0",
+    "@types/node": "^24.0.0",
+    "@types/pdf-parse": "^1.1.5",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3"
   }
 }

@@ -1,7 +1,26 @@
-const db = require('./db');
+import db from './db';
 
-function seed() {
-  const residentCount = db.prepare('SELECT COUNT(*) AS c FROM residents').get().c;
+interface DemoNote {
+  [key: string]: string | number | null;
+  id: string;
+  residentId: string;
+  specialistId: string;
+  discipline: string;
+  mediaType: string;
+  sourceFileUrl: string | null;
+  extractedText: string;
+  summary: string;
+  keyObservations: string;
+  flags: string;
+  confidence: string;
+  familyVisible: number;
+  createdAt: string;
+}
+
+function seed(): void {
+  const residentCount = (
+    db.prepare('SELECT COUNT(*) AS c FROM residents').get() as { c: number }
+  ).c;
   if (residentCount > 0) return;
 
   const insertResident = db.prepare(
@@ -26,7 +45,7 @@ function seed() {
             @extractedText, @summary, @keyObservations, @flags, @confidence, @familyVisible, @createdAt)
   `);
 
-  const demoNotes = [
+  const demoNotes: DemoNote[] = [
     {
       id: 'note-demo-1',
       residentId: 'res-001',
@@ -71,4 +90,4 @@ function seed() {
 
 seed();
 
-module.exports = seed;
+export default seed;

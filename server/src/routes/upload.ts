@@ -1,21 +1,21 @@
-const express = require('express');
-const multer = require('multer');
-const fs = require('fs');
-const path = require('path');
-const { v4: uuid } = require('uuid');
+import fs from 'node:fs';
+import path from 'node:path';
+import { Router } from 'express';
+import multer from 'multer';
+import { v4 as uuid } from 'uuid';
 
-const db = require('../db');
-const mistral = require('../lib/mistral');
-const { extractPdfText, extractDocxText } = require('../lib/textExtract');
+import '../db';
+import * as mistral from '../lib/mistral';
+import { extractDocxText, extractPdfText } from '../lib/textExtract';
 
-const router = express.Router();
+const router = Router();
 
 const STORAGE_PATH = process.env.STORAGE_PATH || './uploads';
 fs.mkdirSync(STORAGE_PATH, { recursive: true });
 
 const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, STORAGE_PATH),
-  filename: (req, file, cb) => cb(null, `${uuid()}${path.extname(file.originalname)}`),
+  destination: (_req, _file, cb) => cb(null, STORAGE_PATH),
+  filename: (_req, file, cb) => cb(null, `${uuid()}${path.extname(file.originalname)}`),
 });
 const upload = multer({ storage, limits: { fileSize: 25 * 1024 * 1024 } });
 
@@ -85,10 +85,10 @@ router.post('/', upload.single('file'), async (req, res) => {
       residentId,
       specialistId,
     });
-  } catch (err) {
+  } catch (err: unknown) {
     console.error('upload processing failed:', err);
-    res.status(500).json({ error: 'Failed to process upload', detail: err.message });
+    res.status(500).json({ error: 'Failed to process upload', detail: (err as Error).message });
   }
 });
 
-module.exports = router;
+export default router;

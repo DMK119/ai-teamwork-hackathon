@@ -1,12 +1,12 @@
-const express = require('express');
-const { v4: uuid } = require('uuid');
-const db = require('../db');
+import { Router, json } from 'express';
+import { v4 as uuid } from 'uuid';
+import db from '../db';
 
-const router = express.Router();
+const router = Router();
 
 // POST /api/notes/confirm - specialist has reviewed/edited the draft; persist it.
 // Nothing reaches the resident's permanent record until this is called.
-router.post('/confirm', express.json(), (req, res) => {
+router.post('/confirm', json(), (req, res) => {
   const {
     residentId,
     specialistId,
@@ -55,4 +55,4 @@ router.post('/confirm', express.json(), (req, res) => {
   res.status(201).json({ noteId: id });
 });
 
-module.exports = router;
+export default router;

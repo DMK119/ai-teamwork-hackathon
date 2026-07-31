@@ -1,328 +1,885 @@
-# Implementation Plan: Aged Care Case-Conference Assistant
+# Implementation Plan: Care Circle Translator
 
-Companion to `problem-statement-mindmap.md`. This is the build plan for the residential aged care case-conferencing idea, covering Mistral API usage, mobile framework, architecture, exact prompts, and security requirements.
+This document replaces the original aged-care case-conference plan. The repository began as a three-role clinical case-conferencing app, then pivoted from Expo Go to Expo Web. The product has now pivoted again: the target is a patient-and-caregiver communication and medication-reconciliation aid for older adults managing care across multiple clinicians.
 
-Note on sourcing: Mistral model/endpoint names below are grounded in docs.mistral.ai as of mid-2026 (verified via search while writing this). Field-level request shapes are close approximations of Mistral's documented API structure — double-check exact field names against docs.mistral.ai before wiring calls in, in case of minor drift.
-
-> **Pivot note (added during the build):** Section 1's plan below - React Native + Expo Go on a physical phone - hit a wall during the hackathon: Expo Go's App Store build lagged behind the npm SDK release, and a downgrade attempt was rejected too, with no reliable way to know in advance which SDK the installed Expo Go client would accept. Getting a real device build working the "proper" way (EAS Build) needs a paid Apple Developer account, which wasn't a same-day option. So the project pivoted to running as a **web app** instead: same React Native codebase, same components, rendered via Expo's web target (React Native Web) rather than through Expo Go. See the root [`README.md`](./README.md) for the actual current setup instructions - the architecture, Mistral integration, data model, and prompts below are otherwise unchanged and still what's implemented.
+The existing code is a starting point, not the finished implementation described below. Section 12 maps the current files to the new product and makes the remaining work explicit.
 
 ---
 
-## 1. Mobile framework: React Native + Expo
+## 1. Product definition
 
-Decision: React Native with Expo. Not native Swift, not Flutter.
+### One-line pitch
 
-Why:
+Care Circle Translator turns the pile of paper produced by disconnected medical visits into a source-backed, plain-language care summary, then surfaces questions the patient or caregiver should confirm with a doctor or pharmacist.
 
-- Cross-platform in one codebase — you can demo on any judge's phone (iOS or Android) via Expo Go or a QR-code dev build, no App Store review or TestFlight lag, which matters enormously against a ~24-hour window (Friday 12pm hacking start → Saturday 12pm submission, per the schedule).
-- Fast iteration loop — hot reload, huge ecosystem of camera/audio/document-picker modules, so you're integrating, not building from primitives.
-- Team-friendly — most hackathon teams have more JS/React experience than Swift/Kotlin.
+### Target audience
 
-Core Expo modules you'll use:
+Primary users:
 
-- `expo-camera` — photo capture (handover notes, medication charts, whiteboards)
-- `expo-image-picker` — pick from camera roll as a fallback
-- `expo-document-picker` — PDF/DOCX upload
-- `expo-av` — audio recording (voice memos)
-- `expo-file-system` — local file handling before upload
-- `@react-navigation/native` — role-based navigation stacks (Specialist / Nurse / Family)
+- Adults aged 65+ managing at least two chronic conditions
+- People taking five or more regular medicines
+- Family members or informal caregivers helping them understand and reconcile care
+- Multilingual households that receive clinical material in a language or reading level that is difficult to use
+
+### Problem
+
+The patient is often the only person carrying information between a GP, specialists, hospitals and pharmacies. Each document may be locally correct while the combined set contains:
+
+- Duplicate or apparently interacting medicines
+- Different doses or timing instructions for the same medicine
+- Conflicting food instructions
+- A medicine that one document starts and another appears to stop
+- A follow-up, test or referral that disappears between visits
+- Important instructions expressed in language the patient cannot easily understand
+
+Use evidence carefully in the pitch. Do not repeat an unsupported “40% have low health literacy” statistic. Stronger, directly citable CDC figures say that among adults over 60, 71% had difficulty using print materials, 80% had difficulty using forms or charts, and 68% had difficulty interpreting numbers. AHRQ describes polypharmacy—commonly five or more medicines—as a preventable risk factor for adverse drug events.
+
+Sources:
+
+- [CDC: Importance of Health Literacy for Older Adults](https://www.cdc.gov/health-literacy/php/older-adults/importance-health-literacy.html)
+- [CDC: Challenges Affecting Health Literacy of Older Adults](https://www.cdc.gov/health-literacy/php/older-adults/understanding-challenges.html)
+- [AHRQ PSNet: Topics in Medication Safety](https://psnet.ahrq.gov/perspective/annual-perspective-topics-medication-safety)
+- [AHRQ PSNet: Medication Errors and Adverse Drug Events](https://psnet.ahrq.gov/primer/medication-errors-and-adverse-drug-events)
+
+### Product promise
+
+After uploading several documents, the user receives:
+
+1. A faithful plain-language explanation of each document
+2. A combined “what my records say” summary
+3. A checklist containing only actions explicitly present in confirmed source documents
+4. A short “ask your doctor or pharmacist” list for conflicts and unresolved questions
+5. A source link for every medicine, instruction, date and flag
 
 ---
 
-## 2. Roles and access
+## 2. Safety boundary
 
-| Role | What they do | What they see |
-|---|---|---|
-| Specialist (RN, GP, physio, dietitian) | Uploads observations for a resident during rounds | Their own upload history; no cross-resident view needed for MVP |
-| Nurse/Coordinator | Prepares and runs the case conference | Full structured case file, all sources, Nurse Agent chat |
-| Family / substitute decision-maker | Stays informed on their relative's care | Plain-language summary only, Family Agent chat, no raw clinical notes |
+This boundary must be visible in the product and stated early in the pitch:
 
-Role is selected at login (mocked for the hackathon — see Section 6).
+> Care Circle Translator is a communication and reconciliation aid. It does not diagnose, prescribe, recommend a dose, or tell anyone to start, stop or change a medicine. Confirm medication questions with a doctor or pharmacist.
+
+### Required behaviour
+
+- Preserve medicine names, doses, units, dates and measured values exactly as written.
+- Clearly distinguish source facts from generated explanation.
+- Cite the document behind every claim.
+- Mark uncertain OCR text instead of guessing.
+- Present conflicts as questions requiring confirmation.
+- Never merge conflicting instructions into a single “best” instruction.
+- Never infer a medicine from pill colour, shape or appearance. Vision may read visible label text only.
+- Never calculate or propose a new dose.
+- Never interpret a laboratory result as a diagnosis.
+- Never tell the user to start, stop, skip, substitute or combine medicines.
+- If an action is shown in the checklist, label which clinician document stated it.
+- Keep the original clinical wording available beside the translation.
+
+### Medication-interaction rule
+
+The language model must not be treated as an authoritative drug-interaction database.
+
+For the hackathon:
+
+- Use a tiny, version-controlled set of interaction rules solely for the synthetic demo cases.
+- Verify each planted rule against an authoritative medication reference before the presentation.
+- Label the result “Possible interaction to confirm,” never “unsafe combination.”
+- Have the model explain a supplied rule in plain language; do not ask it to invent interaction knowledge from memory.
+
+For production:
+
+- Replace the demo rules with a licensed or authoritative medication knowledge service.
+- Record the rule source and version on every interaction flag.
+- Require clinical governance and pharmacist review before public use.
 
 ---
 
-## 3. Feature 1: Live multi-modal upload
+## 3. MVP user journey
 
-### 3.1 Flow
+The old Specialist, Nurse and Family role stacks are no longer the product model.
 
-1. Specialist logs in → selects their role is already set → picks a resident from a list (searchable)
-2. Taps "Add observation" → chooses capture type: Photo, Document (PDF/DOCX), Voice note, Video/whiteboard scan
-3. Captures/selects the file → app shows an upload progress state
-4. Backend processes it (see 3.3) and returns a structured draft
-5. Specialist sees a confirm/edit screen before it's saved — this is the human-in-the-loop step judges will want to see (provenance + visible uncertainty)
+The MVP has one shared care-circle workspace. At entry, the user chooses:
 
-### 3.2 Media type → Mistral pipeline mapping
+- “I am managing my care”
+- “I am helping someone manage their care”
 
-| Input | Has a text layer already? | Pipeline |
-|---|---|---|
-| PDF (digitally created) | Yes | Extract text directly (pdf-parse on the backend) — cheapest, most accurate, no Mistral call needed for extraction |
-| PDF (scanned) or photo of a printed form | No | Mistral OCR (`/v1/ocr`, model `mistral-ocr-latest`) |
-| Photo of handwriting, a whiteboard, or a medication chart | No | Mistral OCR for text; for messy handwriting or mixed content (diagrams, annotations), also call Pixtral vision chat for interpretation |
-| DOCX | Yes | Extract text directly (mammoth npm package converts docx → text/html) — no Mistral call needed |
-| Voice note | N/A (audio) | Voxtral transcription (`/v1/audio/transcriptions`, model `voxtral-mini-latest` for batch, or `voxtral-mini-transcribe-realtime-2602` for live) |
-| Video/whiteboard walkthrough | N/A (frames) | Extract 1 frame every ~2–3 seconds client-side or server-side, then treat each frame as a photo through the OCR/vision pipeline above |
-| Plain screenshot | No | Same as photo — straight to OCR/vision |
+Both choices use the same features in the hackathon build. The selection changes onboarding language only; it is not real authentication.
 
-This mapping is itself a good technical-execution talking point: you're not routing everything through one model — you're picking the cheapest, most accurate tool per input type, and only reaching for OCR/vision/audio models when the input actually needs them.
+### Primary flow
 
-### 3.3 Backend endpoint
+1. Open a synthetic care-circle case.
+2. Choose a preferred output language.
+3. Upload or photograph a document.
+4. Select or confirm its type:
+   - After-visit summary
+   - Discharge summary
+   - Prescription or pharmacy label
+   - Pill-bottle label
+   - Laboratory result
+   - Referral or follow-up instruction
+   - Other
+5. Review the extracted text and structured claims.
+6. Correct OCR errors and confirm the document.
+7. Generate or refresh reconciliation across all confirmed documents.
+8. Read:
+   - Plain-language summary
+   - Confirmed action checklist
+   - Possible conflicts
+   - Questions to ask
+9. Open any source citation to verify the original.
 
+### Core screens
+
+1. **Welcome / care-circle picker**
+   - Patient or caregiver framing
+   - Preferred language
+   - Persistent “Demo data only · Not medical advice” notice
+
+2. **Care-circle home**
+   - Document count and latest update
+   - Add document
+   - Current medicines as documented, not as clinically verified
+   - Reconciliation status
+
+3. **Document upload**
+   - Camera/library and file upload
+   - Document type
+   - Provider or specialty, if known
+   - Document date, if known
+
+4. **Review extraction**
+   - Original source preview
+   - OCR confidence and uncertain spans
+   - Editable structured claims
+   - Human confirmation before persistence
+
+5. **Document translation**
+   - Plain-language explanation
+   - Preferred-language output
+   - Original wording available on demand
+   - Source citations
+
+6. **Care-circle reconciliation**
+   - “What all documents say”
+   - Action checklist
+   - Possible conflicts
+   - “Ask your doctor or pharmacist” questions
+   - Source documents shown on every item
+
+7. **Source viewer**
+   - Original image or document
+   - Highlight the block or page supporting the selected claim when available
+
+Agent chat is a stretch feature. It should not displace the deterministic reconciliation demo.
+
+---
+
+## 4. Technical architecture
+
+Keep the current web-first architecture:
+
+```text
+Expo + React Native Web
+        |
+        | HTTPS/JSON + multipart uploads
+        v
+Node.js + Express
+        |
+        +-- SQLite for hackathon state
+        +-- local source-file storage
+        +-- deterministic reconciliation rules
+        +-- Mistral REST API
+              |-- Document AI / OCR
+              |-- vision for photographed labels
+              |-- structured extraction
+              |-- translation and plain-language rewriting
+              `-- reconciliation explanation
 ```
-POST /api/upload
+
+### Why web-first
+
+- Avoid Expo Go and app-store SDK compatibility problems.
+- Run on a laptop or phone browser with the same code.
+- Preserve the existing React Native components and upload implementation.
+- Make the demo accessible from a QR code or shared URL later.
+
+### Current stack to retain
+
+Frontend:
+
+- Expo
+- React Native and React Native Web
+- React Navigation
+- Axios
+- Expo Image Picker, Document Picker and Audio where still useful
+
+Backend:
+
+- Node.js 22.5+
+- Express
+- Multer
+- `node:sqlite`
+- `pdf-parse` and Mammoth for direct text extraction where appropriate
+- Axios and `form-data` for Mistral REST requests
+
+### Mistral model configuration
+
+Do not scatter model IDs through route code. Make them environment variables with current aliases as defaults:
+
+```env
+MISTRAL_API_KEY=
+MISTRAL_OCR_MODEL=mistral-ocr-latest
+MISTRAL_VISION_MODEL=mistral-small-latest
+MISTRAL_TEXT_MODEL=mistral-small-latest
+MISTRAL_RECONCILIATION_MODEL=mistral-medium-latest
+```
+
+Use current aliases for the hackathon, verify them before the demo, and pin versions for any production deployment.
+
+Relevant current capabilities:
+
+- Mistral Document AI supports OCR, structural blocks, bounding boxes, confidence scores and structured document annotations.
+- Vision-capable chat models can inspect a photographed label.
+- JSON Schema structured outputs are preferable to loosely parsed JSON mode.
+
+Official references:
+
+- [Mistral Document AI OCR](https://docs.mistral.ai/studio-api/document-processing/basic_ocr)
+- [Mistral Document Annotations](https://docs.mistral.ai/studio-api/document-processing/annotations)
+- [Mistral Structured Outputs](https://docs.mistral.ai/studio-api/conversations/structured-output)
+- [Mistral Vision](https://docs.mistral.ai/studio-api/conversations/vision)
+
+---
+
+## 5. Ingestion and extraction pipeline
+
+### Input routing
+
+| Input | Preferred path |
+|---|---|
+| Digital PDF with usable text | Extract text directly; use OCR only for layout, provenance or poor extraction |
+| Scanned PDF | Mistral OCR |
+| Photo of printed paperwork | Mistral OCR |
+| Prescription or pill-bottle label | OCR first, then vision if layout or label context needs interpretation |
+| Handwritten instruction | OCR with confidence/blocks; force human review of uncertain fields |
+| DOCX | Direct extraction with Mammoth |
+| Lab printout | OCR/direct extraction; preserve values and units without interpretation |
+
+### Processing stages
+
+1. Validate file extension, MIME type and size.
+2. Save the original to draft storage.
+3. Extract text.
+4. Preserve page/block provenance and OCR confidence.
+5. Classify the document type.
+6. Extract structured claims using a strict JSON Schema.
+7. Return a draft to the review screen.
+8. Persist claims only after human confirmation.
+9. Delete abandoned drafts after a short expiry.
+10. Trigger reconciliation after confirmation.
+
+The current code performs OCR and structuring as separate calls. Keep that two-stage path for the first migration because it already works. Document annotations can later combine extraction and schema generation once the basic product is stable.
+
+### Draft response
+
+```json
+{
+  "draftId": "draft-uuid",
+  "caseId": "case-001",
+  "documentType": "prescription_label",
+  "sourceFileUrl": "/uploads/draft-uuid.jpg",
+  "rawText": "Visible text exactly as extracted",
+  "confidence": {
+    "overall": "medium",
+    "uncertainFields": ["dose"]
+  },
+  "claims": {
+    "medications": [],
+    "instructions": [],
+    "followUps": [],
+    "labResults": []
+  },
+  "provenance": []
+}
+```
+
+### Structured-claim schema
+
+```text
+MedicationClaim {
+  id,
+  documentId,
+  nameAsWritten,
+  normalizedName?,
+  doseAsWritten?,
+  route?,
+  frequencyAsWritten?,
+  timingAsWritten?,
+  foodInstruction?,
+  status: "start" | "continue" | "stop" | "unclear",
+  indicationAsWritten?,
+  prescriberAsWritten?,
+  confidence,
+  sourcePage?,
+  sourceBlockIds[]
+}
+
+CareInstructionClaim {
+  id,
+  documentId,
+  instructionAsWritten,
+  category: "medication" | "monitoring" | "appointment" | "test" | "referral" | "other",
+  dueDateAsWritten?,
+  responsiblePartyAsWritten?,
+  confidence,
+  sourceBlockIds[]
+}
+
+LabResultClaim {
+  id,
+  documentId,
+  testNameAsWritten,
+  valueAsWritten,
+  unitAsWritten?,
+  referenceRangeAsWritten?,
+  collectionDateAsWritten?,
+  confidence,
+  sourceBlockIds[]
+}
+```
+
+Normalization must never overwrite the original text. It exists only to compare claims; the UI always retains `nameAsWritten`, `doseAsWritten` and other source wording.
+
+---
+
+## 6. Translation and plain-language output
+
+### Requirements
+
+- Target approximately a sixth-grade reading level for English.
+- Use short sentences, familiar words and one instruction per line.
+- Preserve medicine names, doses, units, dates and lab values exactly.
+- Never translate brand or generic medicine names into a different medicine name.
+- Keep English/source medicine wording visible even when the explanation is translated.
+- Separate “what the document says” from “what to ask.”
+- Do not add actions, warnings or clinical meaning absent from the source.
+- If no direct equivalent exists in the target language, keep the source term and add a simple explanation.
+
+Readability scoring is a quality signal, not a safety guarantee. English readability formulas do not transfer cleanly to every language, so multilingual outputs need native-speaker review before production.
+
+### Translation output shape
+
+```json
+{
+  "language": "en",
+  "documentSummary": "Plain-language explanation",
+  "medicinesMentioned": [
+    {
+      "claimId": "claim-1",
+      "plainLanguage": "This document says to continue ...",
+      "sourceDocumentId": "doc-1"
+    }
+  ],
+  "actionsFromSource": [
+    {
+      "text": "Book the blood test by 12 August.",
+      "sourceDocumentId": "doc-1",
+      "sourceClaimId": "instruction-1"
+    }
+  ],
+  "unclearItems": []
+}
+```
+
+### Translation prompt
+
+```text
+You are rewriting a confirmed medical document for an older adult and their
+caregiver. Write in {targetLanguage} using short, plain sentences.
+
+Rules:
+- Explain only information present in the supplied confirmed claims.
+- Preserve every medicine name, dose, unit, date and measured value exactly.
+- Do not diagnose, interpret lab values, recommend treatment or create a new
+  instruction.
+- Do not resolve contradictions.
+- Prefix each action with "This document says..." or equivalent language.
+- If a field is unclear, label it unclear.
+- Return JSON matching the supplied schema.
+```
+
+---
+
+## 7. Reconciliation
+
+Reconciliation compares confirmed claims, not raw OCR text.
+
+### Two-layer design
+
+#### Layer 1: deterministic candidate generation
+
+Code produces candidates for:
+
+- Same normalized medicine with different doses
+- Same medicine with different frequencies
+- Same medicine marked both `start`/`continue` and `stop`
+- Conflicting food or timing phrases
+- Apparently duplicated medicine names
+- A follow-up date that has passed without a later document confirming completion
+- A medication pair matching a versioned demo interaction rule
+
+Deterministic comparisons make the planted demo conflict guaranteed and testable.
+
+#### Layer 2: Mistral explanation
+
+The model receives only:
+
+- Confirmed structured claims
+- Candidate conflicts from Layer 1
+- Source document metadata
+- Any supplied interaction rule and its reference
+
+It converts candidates into plain-language flags and questions. It may identify an information gap, but it may not invent a pharmacological interaction or resolve the conflict.
+
+### Reconciliation flag
+
+```text
+ReconciliationFlag {
+  id,
+  caseId,
+  type:
+    "different_dose" |
+    "different_frequency" |
+    "conflicting_timing" |
+    "start_stop_conflict" |
+    "possible_duplicate" |
+    "possible_interaction" |
+    "missing_follow_up" |
+    "unclear_source",
+  reviewPriority: "high" | "medium" | "low",
+  headline,
+  explanation,
+  questionToAsk,
+  documentIds[],
+  claimIds[],
+  ruleSource?,
+  status: "open" | "confirmed" | "dismissed",
+  createdAt
+}
+```
+
+`reviewPriority` is UI ordering, not a clinical severity score.
+
+### Reconciliation prompt
+
+```text
+You are a communication and record-reconciliation assistant.
+
+You will receive confirmed claims from several medical documents and a list of
+candidate conflicts produced by code. Explain each candidate in plain language.
+
+Rules:
+- Never tell the user to start, stop or change a medicine.
+- Never choose which source is correct.
+- Never create a drug interaction that is not supplied in candidateConflicts.
+- Cite every statement with documentId and claimId.
+- End each flag with one concrete question for a doctor or pharmacist.
+- Say "possible" or "appears different" rather than asserting clinical harm.
+- Return JSON matching the supplied schema.
+```
+
+### Action checklist rules
+
+The action checklist is not generated advice. It is a reorganized view of confirmed `CareInstructionClaim` records.
+
+Allowed:
+
+- “The GP note says to book a blood test by 12 August.”
+- “The discharge summary says to arrange a follow-up appointment.”
+
+Not allowed:
+
+- “Stop taking this medicine.”
+- “Avoid this combination.”
+- “Change to a lower dose.”
+- Any new deadline, dose or treatment recommendation.
+
+When sources conflict, remove the item from the normal checklist and place it in “Questions to confirm.”
+
+---
+
+## 8. Data model
+
+```text
+CareCase {
+  id,
+  displayName,
+  preferredLanguage,
+  createdAt
+}
+
+Document {
+  id,
+  caseId,
+  documentType,
+  providerAsWritten?,
+  specialtyAsWritten?,
+  documentDateAsWritten?,
+  sourceFileUrl,
+  rawText,
+  extractionConfidence,
+  status: "draft" | "confirmed",
+  confirmedAt?,
+  createdAt
+}
+
+MedicationClaim { ...Section 5 }
+CareInstructionClaim { ...Section 5 }
+LabResultClaim { ...Section 5 }
+Translation { documentId, language, outputJson, model, createdAt }
+ReconciliationRun { id, caseId, inputDocumentIds, model, createdAt }
+ReconciliationFlag { ...Section 7 }
+InteractionRule { id, medicineA, medicineB, explanation, source, version }
+ActivityLog { id, caseId, actorType, action, targetId?, createdAt }
+```
+
+For the hackathon, SQLite is sufficient. Use a migration or a fresh demo database rather than silently reinterpreting the old `residents` and `notes` tables.
+
+---
+
+## 9. API design
+
+```text
+GET    /api/cases
+GET    /api/cases/:caseId
+GET    /api/cases/:caseId/documents
+
+POST   /api/documents/ingest
+GET    /api/documents/:documentId
+POST   /api/documents/:documentId/confirm
+DELETE /api/documents/drafts/:draftId
+
+GET    /api/documents/:documentId/translation?language=xx
+POST   /api/documents/:documentId/translate
+
+POST   /api/cases/:caseId/reconcile
+GET    /api/cases/:caseId/summary?language=xx
+PATCH  /api/reconciliation-flags/:flagId
+
+GET    /api/cases/:caseId/activity
+```
+
+### Ingest request
+
+```text
+POST /api/documents/ingest
 Content-Type: multipart/form-data
 
-Body: {
-  file: <binary>,
-  residentId: string,
-  specialistId: string,
-  discipline: "nursing" | "medical" | "physio" | "dietetics" | "other",
-  mediaType: "photo" | "pdf" | "docx" | "audio" | "video" | "screenshot"
-}
-
-Response 200: {
-  noteId: string,
-  extractedText: string,
-  structuredDraft: { summary: string, key_observations: string[], flags: string[] },
-  confidence: "high" | "medium" | "low",
-  sourceFileUrl: string   // for "View source" later
-}
+file
+caseId
+documentType
+providerAsWritten?
+specialtyAsWritten?
+documentDateAsWritten?
 ```
 
-Internally, this endpoint:
+### Confirm request
 
-1. Saves the original file to storage (never discard it — it's the "view source" link)
-2. Routes to the correct Mistral pipeline per the table above
-3. Passes the raw extracted text through a structuring call (Section 3.4) to produce a consistent JSON shape regardless of input type
-4. Returns the draft for the confirm/edit screen — nothing is written to the resident's permanent record until the specialist confirms
-
-### 3.4 Example Mistral calls
-
-OCR call (photo of a handwritten note or scanned form):
-
-```
-POST /v1/ocr
+```json
 {
-  "model": "mistral-ocr-latest",
-  "document": { "type": "image_url", "image_url": "data:image/jpeg;base64,<...>" },
-  "include_image_base64": false
-}
-```
-
-OCR returns paragraph-level bounding boxes — worth keeping in the response, because it lets the "View source" screen highlight exactly where on the original photo a given piece of text came from, not just link to the whole file.
-
-Vision call for a messier whiteboard photo (Pixtral, when OCR alone isn't enough — e.g. diagrams, arrows, mixed handwriting):
-
-```
-POST /v1/chat/completions
-{
-  "model": "pixtral-large-latest",
-  "messages": [
-    { "role": "system", "content": "You describe the clinical content of a photographed whiteboard or chart. List only what is visibly written or drawn. Do not infer information that isn't shown." },
-    { "role": "user", "content": [
-        { "type": "text", "text": "Describe what's written on this whiteboard, including any resident name, date, or mobility notes visible." },
-        { "type": "image_url", "image_url": "data:image/jpeg;base64,<...>" }
-    ]}
-  ]
-}
-```
-
-Voice note transcription (Voxtral):
-
-```
-POST /v1/audio/transcriptions
-Content-Type: multipart/form-data
-model: voxtral-mini-latest
-file: <audio blob>
-```
-
-For a "live transcript" feel without building true low-latency streaming: chunk the recording every 5–8 seconds and send each chunk to this endpoint as it's captured, appending the returned text to the screen. This reads as "live" in a demo and is far more reliable to build in 24 hours than a full WebSocket streaming integration (`voxtral-mini-transcribe-realtime-2602` exists for true real-time streaming — treat that as a stretch upgrade, not the MVP path).
-
-Structuring call (turns raw OCR/transcript text into a consistent JSON note, regardless of source):
-
-```
-POST /v1/chat/completions
-{
-  "model": "mistral-small-latest",
-  "response_format": { "type": "json_object" },
-  "messages": [
-    { "role": "system", "content": "You are a clinical note structuring assistant for an aged care facility. You will be given raw text extracted from a photographed note, document, or voice transcript, plus the discipline of the specialist who produced it. Convert it into JSON with fields: summary (1-2 sentences), key_observations (array of strings), flags (array of anything urgent or needing follow-up), discipline. Do not add any clinical detail that isn't present in the source text. If part of the text is unclear or illegible, say so explicitly in key_observations rather than guessing what it might say." },
-    { "role": "user", "content": "Discipline: {discipline}\n\nRaw extracted text:\n{extractedText}" }
-  ]
-}
-```
-
----
-
-## 4. Feature 2: Report summaries + individual agents
-
-### 4.1 Data model
-
-```
-Resident       { id, name, room, facilityId }
-
-Note           { id, residentId, specialistId, discipline, mediaType,
-                 sourceFileUrl, extractedText, summary, key_observations,
-                 flags, confidence, createdAt }
-
-User           { id, name, role: "specialist" | "nurse" | "family", discipline? }
-
-ConversationLog{ id, residentId, agentType: "nurse" | "family", messages[], createdAt }
-```
-
-### 4.2 Nurse-facing case summary
-
-Generated (and regenerated) whenever a new note is confirmed for a resident. MVP approach: don't build a vector database for this. A resident realistically has a handful to a few dozen notes before a conference — small enough to pass the full set directly into the model's context window. This is the pragmatic hackathon call: it's simpler, has fewer failure modes, and is easier to demo reliably than standing up embeddings + a vector store under time pressure. Save "proper RAG" for the scale story (Section 8).
-
-```
-POST /v1/chat/completions
-{
-  "model": "mistral-medium-latest",
-  "messages": [
-    { "role": "system", "content": "You are a clinical case-conference briefing assistant. You will be given a list of structured notes for one resident, each tagged with discipline and timestamp. Produce a briefing organized by discipline, in this order: Nursing, Medical, Allied Health, Other. For each discipline, summarize the most recent relevant observations. End with a 'Cross-disciplinary flags' section listing any apparent contradictions or gaps between disciplines. Cite every claim with the note ID it came from, formatted as [note:ID]. Never invent information not present in the source notes." },
-    { "role": "user", "content": "{JSON array of this resident's notes}" }
-  ]
-}
-```
-
-The `[note:ID]` citations are what power "View source" links in the UI — each becomes a tappable link back to `sourceFileUrl`, and (using the OCR bounding box data from Section 3.4) can highlight the exact region of the original image.
-
-### 4.3 Family-facing plain-language summary
-
-Same input, different system prompt — this is the one place where model choice and prompt design directly encodes an ethics decision:
-
-```
-{
-  "model": "mistral-small-latest",
-  "messages": [
-    { "role": "system", "content": "You are a warm, plain-language care update assistant writing for a resident's family. You will be given the same structured clinical notes used for staff. Rewrite them in simple, non-clinical language suitable for someone without medical training. Do not include clinical judgments, diagnoses, predictions, or treatment recommendations. If a note contains something that sounds concerning, describe it factually and note that the care team is monitoring or following up — do not speculate on severity or next steps yourself." },
-    { "role": "user", "content": "{JSON array of this resident's family-visible notes}" }
-  ]
-}
-```
-
-Note the family-visible filter in the last line — specialists tag whether a note is family-appropriate at upload time (default: visible, with an explicit toggle to mark something staff-only). This is a deliberate, demoable guardrail, not an afterthought.
-
-### 4.4 Agents: Nurse Agent and Family Agent
-
-Use Mistral's Agents & Conversations API (`/v1/agents`, `/v1/conversations`) rather than raw chat completions — it's built for exactly this: a persistent agent with a fixed persona, tool access, and conversation memory per resident.
-
-Nurse Agent — system prompt:
-
-> "You are a clinical assistant supporting a nurse coordinator's case conference preparation for one resident. You have access to a `search_resident_notes` tool that retrieves this resident's structured notes, tagged by discipline and date. Answer only using information returned by that tool, and always cite which note(s) your answer is drawn from. If asked something the notes don't cover, say so plainly rather than guessing. You may point out discrepancies between disciplines. You must never issue a new clinical instruction or medication change — you organize and summarize existing documented information only."
-
-Family Agent — system prompt:
-
-> "You are a warm, plain-language assistant helping a resident's family understand their care updates. You have access to a `search_resident_notes` tool, restricted to notes marked family-visible. Never give medical advice, a diagnosis, or a prognosis. If asked a clinical question outside what's documented, say the care team is the right person to ask and offer to help them get in touch. Keep language simple and reassuring without minimizing genuine concerns."
-
-Tool definition (both agents), shape sketch:
-
-```
-{
-  "name": "search_resident_notes",
-  "description": "Retrieve structured notes for a resident, optionally filtered by discipline or keyword.",
-  "parameters": {
-    "type": "object",
-    "properties": {
-      "residentId": { "type": "string" },
-      "discipline": { "type": "string", "enum": ["nursing","medical","physio","dietetics","other"] },
-      "familyVisibleOnly": { "type": "boolean" }
-    },
-    "required": ["residentId"]
+  "draftId": "draft-uuid",
+  "documentMetadata": {},
+  "confirmedClaims": {
+    "medications": [],
+    "instructions": [],
+    "followUps": [],
+    "labResults": []
   }
 }
 ```
 
-The backend implements this tool by querying the Note table (filtered by `familyVisibleOnly: true` for the Family Agent, always) and returning matching notes for the model to reason over.
+All case/report routes must eventually enforce care-circle membership. For the synthetic hackathon demo, make the lack of real authentication explicit instead of implying production-grade access control.
 
 ---
 
-## 5. Feature 3: Security & compliance (mocked, but talking-point-ready)
+## 10. Synthetic demo data
 
-You don't need to build real auth/encryption for a hackathon demo — you need to show you know what's required and put believable UI moments in front of judges. Concrete screens to include:
+Do not use real patient records, names, addresses, identifiers, photos or document scans.
 
-| Screen/moment | What it signals |
+Create two polished cases and an optional third:
+
+### Case A: guaranteed Hidden Signal
+
+Three synthetic documents:
+
+1. GP after-visit summary
+2. Cardiology note
+3. Pharmacy or prescription label
+
+Plant:
+
+- One verified possible medicine interaction represented in the demo rule set
+- One conflicting instruction, such as different timing or doses across two documents
+- One follow-up date mentioned by only one clinician
+
+Expected reveal:
+
+> These two documents mention medicines covered by a possible-interaction rule. Do not change either medicine based on this app. Ask your doctor or pharmacist: “Are these intended to be taken together?”
+
+### Case B: multilingual translation
+
+- One discharge summary
+- One prescription label
+- No major conflict
+- Preferred output language different from the source document
+
+Expected reveal:
+
+- Clinical document becomes a short, readable explanation.
+- Medicine names, doses and dates remain unchanged.
+- The user can switch between translated and original wording.
+
+### Optional Case C: uncertainty
+
+- Low-quality handwritten or photographed instruction
+- OCR marks the dose or date as uncertain
+- The review screen requires correction before confirmation
+
+This demonstrates that the system does not silently guess.
+
+### Demo asset requirements
+
+- Store source files in a version-controlled `demo-assets/` directory.
+- Ensure every seeded claim links to a visible source page or image.
+- Precompute a fallback result for the planted reconciliation.
+- Include a reset script that recreates the synthetic database.
+- Never depend on venue Wi-Fi for the only successful path.
+
+---
+
+## 11. Security, privacy and compliance posture
+
+For the hackathon:
+
+- Synthetic data only
+- Mock identity selection clearly labelled
+- Local SQLite and local source storage
+- Secrets only in `server/.env`
+- No analytics
+- Resettable demo database
+- Activity log for uploads, confirmations, translations, reconciliations and source views
+
+Remove the current “Data hosted in Australia” badge unless the complete request path, storage and model provider actually meet that claim. Current Mistral documentation says its API is served from EU data centres by default, so the existing badge is not defensible.
+
+Replace it with:
+
+> Demo data only · Source-backed · Not medical advice
+
+Production requirements, not hackathon claims:
+
+- Real authentication and care-circle invitations
+- Consent and revocation
+- Role- and relationship-based authorization
+- Encryption in transit and at rest
+- Region and retention policy verified for every processor
+- Audit logs that include views as well as edits
+- Source-file malware scanning and strict MIME validation
+- Data deletion/export workflow
+- Clinical safety review and incident process
+- Applicable privacy and medical-device legal review for launch jurisdictions
+
+---
+
+## 12. Migration from the current repository
+
+### Reusable now
+
+| Current code | Reuse |
 |---|---|
-| Login screen with a role picker + a visual MFA/OTP step (doesn't need to actually verify anything) | Authentication awareness |
-| A persistent banner: "Viewing as: Registered Nurse — full clinical access" vs "Viewing as: Family member — summary access only" | Role-based access control (RBAC) |
-| A one-time consent popup before a family member's first login: "The resident (or their substitute decision-maker) has consented to this summary being shared" | Consent/capacity handling |
-| A small badge: "Encrypted · Data hosted in Australia" on the resident detail screen | Encryption + data residency awareness |
-| A mock "Activity log" screen per resident: who viewed/edited what, and when | Audit logging |
+| `web/src/api/client.js` | Multipart web upload and API client |
+| `web/src/screens/specialist/UploadScreen.js` | Document/photo capture shell |
+| `web/src/screens/specialist/ConfirmDraftScreen.js` | Human-in-the-loop review pattern |
+| `web/src/screens/nurse/ResidentDetailScreen.js` | Citation parsing and reconciliation layout starting point |
+| `web/src/screens/family/ResidentDetailScreen.js` | Plain-language summary layout starting point |
+| `server/src/routes/upload.js` | File storage and media routing |
+| `server/src/lib/textExtract.js` | Direct PDF/DOCX extraction |
+| `server/src/lib/mistral.js` | OCR, vision, structured output and summary wrapper |
+| `server/src/routes/reports.js` | Cross-document aggregation pattern |
+| `server/src/db.js` | SQLite bootstrap |
 
-Talking points for your slides (don't need to build these, just name them):
+### Replace or retire
 
-- Encryption in transit (TLS) and at rest (AES-256) for anything real
-- Compliance targets: Australian Privacy Principles (Privacy Act 1988), Aged Care Quality Standards, and the Notifiable Data Breaches scheme
-- Data residency: Australian-region hosting given resident health data
-- The human-confirmation step in Section 3.1 as your actual liability answer — the AI never writes to a resident's record unconfirmed, and every output is traceable to a source and a human who approved it
+| Current concept | New concept |
+|---|---|
+| Resident | Care case |
+| Clinical note | Source document plus structured claims |
+| Specialist role | Patient/caregiver uploader |
+| Nurse briefing | Care-circle reconciliation |
+| Family-only summary | Preferred-language plain-language summary |
+| Family-visible flag | Retire for MVP |
+| Nurse/Family agents | Stretch document Q&A |
+| Discipline grouping | Provider/specialty/document metadata |
+| Mock encryption/Australia badge | Demo-data/not-medical-advice badge |
 
----
+### Known implementation gap at the time of this plan
 
-## 6. Technical requirements — specific
+The current code does **not** yet implement:
 
-Frontend (Expo/React Native) dependencies:
+- Care-circle cases
+- Preferred languages
+- Document classification
+- Medication, instruction or lab claim tables
+- OCR block/confidence persistence
+- Controlled-reading-level translation
+- Deterministic conflict detection
+- Interaction rule provenance
+- Action checklist generation from confirmed claims
+- “Ask your doctor or pharmacist” output
+- Source-backed synthetic Care Circle demo files
 
-```
-expo, expo-camera, expo-image-picker, expo-document-picker, expo-av,
-expo-file-system, @react-navigation/native, @react-navigation/native-stack,
-axios (or fetch), react-native-paper (or similar, for fast clean UI components)
-```
-
-Backend (Node/Express) dependencies:
-
-```
-express, multer (file upload handling), pdf-parse, mammoth (docx text extraction),
-axios (calling Mistral), dotenv, sqlite3 or pg (Postgres) for the DB,
-uuid
-```
-
-Environment variables:
-
-```
-MISTRAL_API_KEY=<never exposed to the client>
-DATABASE_URL=
-STORAGE_PATH=            # or S3-compatible bucket credentials if you want real object storage
-```
-
-Non-functional targets for a smooth demo:
-
-- OCR/vision round trip: aim for <5s so the confirm screen doesn't stall mid-pitch
-- Voice chunk transcription: <3s per ~5-8s chunk, so the "live" feel holds up
-- Always have a cached/pre-computed fallback response for the exact demo resident, in case live API calls hiccup on venue wifi
+The existing nurse summary prompt can mention contradictions, but that is not the same as the structured, deterministic reconciliation required here.
 
 ---
 
-## 7. Prompt to scaffold this with Claude Code
+## 13. Build order
 
-Paste this into Claude Code (or a similar coding agent) to get a clickable skeleton fast, before wiring in real Mistral calls:
+Prioritize the guaranteed demo moment over breadth.
 
-> Build a React Native (Expo) app for a hackathon demo, called [App Name]. Three user roles: Specialist, Nurse/Coordinator, Family — selected via a role picker on a mock login screen (no real auth, just local state), followed by a purely visual MFA/OTP-style popup with no real verification.
->
-> Specialist flow: pick a resident from a mock list → choose upload type (Photo, PDF/DOCX, Voice note, Video/screenshot) → upload triggers a POST to a backend `/api/upload` endpoint (multipart form: file, residentId, specialistId, discipline, mediaType) → show a loading state → show the returned structured draft with an edit-before-confirm step.
->
-> Nurse flow: resident list → resident detail screen showing a structured summary grouped by discipline, with "View source" links opening the original uploaded file, plus a chat interface ("Nurse Agent") posting to `/api/agent/nurse`.
->
-> Family flow: same resident detail pattern but calling `/api/report/family/:residentId` for a plain-language summary, and `/api/agent/family` for its own chat interface with a visibly warmer, simpler tone.
->
-> Use React Navigation with role-based stacks. Put the backend as a separate Node/Express project under `/server` in the same repo, with stub endpoints returning mock JSON so the frontend is fully clickable end-to-end before any real Mistral API calls are wired in. Style: clean, calm, high-contrast — this is for aged care/clinical use, avoid clutter and keep touch targets large.
+### Phase 1: product shell and synthetic case
+
+- Rename product copy to Care Circle Translator.
+- Replace role stacks with care-circle home and patient/caregiver framing.
+- Replace resident seed data with Case A and real synthetic source files.
+- Replace the misleading security badge.
+
+Exit criterion: the app visibly describes the new product and opens a synthetic case.
+
+### Phase 2: document and claim model
+
+- Add fresh SQLite tables or migrations.
+- Convert upload response into a stored draft with `draftId`.
+- Add document metadata and strict claim schemas.
+- Update confirmation UI to edit medication and instruction fields.
+- Preserve source URL and OCR provenance.
+
+Exit criterion: a photo/PDF becomes confirmed structured claims without losing the original.
+
+### Phase 3: translation
+
+- Add preferred-language state.
+- Implement schema-constrained translation.
+- Render original and plain-language wording side by side.
+- Add English readability checking as a development signal.
+
+Exit criterion: Case B produces a faithful translated explanation with unchanged medicines, doses and dates.
+
+### Phase 4: deterministic reconciliation
+
+- Normalize medicine names without replacing source names.
+- Implement dose, frequency, timing, start/stop and follow-up comparisons.
+- Add versioned demo interaction rules.
+- Store flags with source claim IDs.
+
+Exit criterion: Case A catches every planted conflict without a model call.
+
+### Phase 5: explanation and output
+
+- Use Mistral to explain deterministic candidates.
+- Build the source-derived action checklist.
+- Build the questions-to-ask list.
+- Make every item open its source.
+
+Exit criterion: the Hidden Signal reveal is understandable, traceable and contains no treatment recommendation.
+
+### Phase 6: demo reliability
+
+- Add fixture-based fallback responses.
+- Add database reset.
+- Test with Mistral enabled and disabled.
+- Test all source links.
+- Test narrow phone layout and large text.
+- Rehearse a three-minute path.
+
+Stretch only after these phases:
+
+- Document Q&A
+- Sharing/export
+- Voice input
+- Additional interaction knowledge integrations
+- Real care-circle invitations
 
 ---
 
-## 8. Build order for the hackathon window
+## 14. Test and acceptance criteria
 
-Given the schedule (Friday 12:00pm hacking start → Saturday 12:00pm submission ≈ 24 hours), a rough priority order — not a mandate to cut any requested feature, just where to focus if time gets tight:
+### Safety tests
 
-- Hours 0–2: Repo scaffold (prompt above), navigation between the 3 roles, mock data everywhere
-- Hours 2–6: Specialist upload flow, wired to real Mistral OCR for photo + direct text extraction for PDF/DOCX (the single most demoable path)
-- Hours 6–10: Nurse report screen + summary generation, "View source" linking
-- Hours 10–14: Nurse Agent chat (context-stuffed, not full RAG — see Section 4.2)
-- Hours 14–16: Family report + Family Agent (same pattern, different prompt/filter)
-- Hours 16–18: Voice note capture + Voxtral transcription (chunked "near-live")
-- Hours 18–20: Security/compliance mock screens (Section 5)
-- Hours 20–22: Video/whiteboard frame-extraction path if time allows; polish, bug fixes
-- Hours 22–24: Rehearse the demo script, prep mock resident data, record a backup clip
+- The model never changes a medicine name, dose, unit or date.
+- Conflicting claims are never merged into one instruction.
+- No output tells the user to start, stop or alter medication.
+- Every interaction flag came from a supplied versioned rule.
+- Every checklist item maps to a confirmed source claim.
+- Every flag maps to at least two claims or clearly states why one source is incomplete.
+- Uncertain OCR remains visibly uncertain until corrected.
+
+### Functional tests
+
+- Digital PDF direct extraction
+- Scanned PDF OCR fallback
+- Phone photo upload
+- Prescription-label vision path
+- Human edit and confirmation
+- Preferred-language translation
+- Reconciliation after a new confirmed document
+- Source citation opens the correct document
+- Offline fixture fallback
+- Demo reset restores the planted cases
+
+### Accessibility tests
+
+- Minimum 18px body text option
+- Large touch targets
+- High contrast
+- No meaning conveyed by colour alone
+- Plain labels instead of clinical jargon
+- Screen-reader labels on upload, language and source controls
+- Layout usable at phone width and 200% browser zoom
+
+### Demo success criteria
+
+- Complete in under three minutes.
+- The planted interaction/conflict is always caught.
+- Judges can see why no single document revealed the combined signal.
+- Every important output is traceable to a source.
+- The safety boundary is visible before the result.
+- No real patient information is used.
 
 ---
 
-## 9. Scaling story (for Feasibility + Scalability scoring)
+## 15. Three-minute demo script
 
-The pipeline (capture → OCR/vision/audio → structure → synthesize → agent) doesn't change per vertical — only the intake template and system prompts do. Swapping "resident" for "NDIS participant" or "patient" and adjusting the discipline list is enough to carry this into palliative care, NDIS planning, or chronic disease GP care plans without a rebuild. That's the answer if a judge asks whether this transfers beyond the one workflow you demoed.
+1. **Problem — 20 seconds**
+   - “A patient sees several clinicians and becomes the integration layer between them.”
+   - Show the synthetic pile of GP, cardiology and pharmacy paperwork.
+
+2. **Ingest — 40 seconds**
+   - Upload the photographed pharmacy label.
+   - Show OCR/vision extraction and one uncertain field.
+   - Correct it and confirm.
+
+3. **Translate — 35 seconds**
+   - Show the plain-language explanation.
+   - Switch to the preferred language.
+   - Point out that medicine names and doses are unchanged and source-backed.
+
+4. **Hidden Signal — 60 seconds**
+   - Open reconciliation.
+   - Reveal the planted possible interaction and conflicting instruction.
+   - Open both sources.
+   - Read the generated question for the pharmacist.
+
+5. **Guardrail — 15 seconds**
+   - Point to “Do not change medicines; confirm with a doctor or pharmacist.”
+   - Explain that deterministic rules find candidates and Mistral explains them.
+
+6. **Close — 10 seconds**
+   - “Care Circle Translator does not replace the care team. It helps the patient carry the right questions between them.”

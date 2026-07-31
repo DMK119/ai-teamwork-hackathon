@@ -1,14 +1,28 @@
-const express = require('express');
-const db = require('../db');
-const mistral = require('../lib/mistral');
+import { Router } from 'express';
+import db from '../db';
+import * as mistral from '../lib/mistral';
+import type { ResidentNote } from '../lib/mistral';
 
-const router = express.Router();
+const router = Router();
 
-function loadNotes(residentId, { familyOnly } = {}) {
+interface NoteRow {
+  id: string;
+  discipline: string;
+  summary: string;
+  key_observations: string | null;
+  flags: string | null;
+  source_file_url: string | null;
+  created_at: string;
+}
+
+function loadNotes(
+  residentId: string,
+  { familyOnly }: { familyOnly?: boolean } = {}
+): ResidentNote[] {
   const sql = familyOnly
     ? 'SELECT * FROM notes WHERE resident_id = ? AND family_visible = 1 ORDER BY created_at DESC'
     : 'SELECT * FROM notes WHERE resident_id = ? ORDER BY created_at DESC';
-  return db.prepare(sql).all(residentId).map((n) => ({
+  return (db.prepare(sql).all(residentId) as unknown as NoteRow[]).map((n) => ({
     id: n.id,
     discipline: n.discipline,
     summary: n.summary,
@@ -33,4 +47,4 @@ router.get('/family/:residentId', async (req, res) => {
   res.json({ summary, notes });
 });
 
-module.exports = router;
+export default router;

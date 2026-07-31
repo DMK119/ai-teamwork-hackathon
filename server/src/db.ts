@@ -1,6 +1,6 @@
-const path = require('path');
-const fs = require('fs');
-const { DatabaseSync } = require('node:sqlite');
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 
 const DB_PATH = process.env.DATABASE_PATH || './data/app.sqlite';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
@@ -56,4 +56,4 @@ db.exec(`
   );
 `);
 
-module.exports = db;
+export default db;
