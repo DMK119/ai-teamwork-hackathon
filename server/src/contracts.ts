@@ -67,6 +67,14 @@ export const ReconciliationFlagTypeSchema = z.enum([
 ]);
 export const ReconciliationFlagStatusSchema = z.enum(['open', 'reviewed', 'dismissed']);
 export const ReviewPrioritySchema = z.enum(['high', 'medium', 'low']);
+export const ConferenceStatusSchema = z.enum(['draft', 'processed', 'confirmed']);
+export const ConferenceNoteKindSchema = z.enum(['typed', 'voice']);
+export const ActionItemStatusSchema = z.enum([
+  'open',
+  'acknowledged',
+  'completed',
+  'cancelled',
+]);
 
 export const BoundingBoxSchema = z
   .object({
@@ -108,6 +116,80 @@ export const UncertainSpanSchema = z
     sourcePage: z.number().int().nonnegative().nullable(),
     sourceBlockIds: z.array(z.string()),
     resolved: z.boolean().default(false),
+  })
+  .strict();
+
+export const ConferenceDecisionProposalSchema = z
+  .object({
+    id: z.string().min(1),
+    decisionAsWritten: z.string().trim().min(1).max(2_000),
+    sourceDiscussionItemId: z.string().trim().min(1).max(200).nullable(),
+    sourceDiscussionItemLabelAsWritten: z.string().trim().min(1).max(500).nullable(),
+  })
+  .strict();
+
+export const ConferenceActionProposalSchema = z
+  .object({
+    id: z.string().min(1),
+    actionAsWritten: z.string().trim().min(1).max(2_000),
+    responsibleDiscipline: DisciplineSchema.nullable(),
+    responsiblePersonAsWritten: z.string().trim().min(1).max(200).nullable(),
+    dueDateAsWritten: z.string().trim().min(1).max(100).nullable(),
+    dueDateIso: z.string().date().nullable(),
+    sourceDiscussionItemId: z.string().trim().min(1).max(200).nullable(),
+    sourceDiscussionItemLabelAsWritten: z.string().trim().min(1).max(500).nullable(),
+  })
+  .strict();
+
+export const ConferenceProcessFieldsSchema = z
+  .object({
+    noteKind: ConferenceNoteKindSchema,
+    typedNotes: z.string().trim().min(1).max(20_000).nullable(),
+    mediaDurationSeconds: z.coerce.number().positive().max(60).nullable(),
+  })
+  .strict()
+  .superRefine((fields, context) => {
+    if (fields.noteKind === 'typed' && !fields.typedNotes) {
+      context.addIssue({
+        code: 'custom',
+        path: ['typedNotes'],
+        message: 'Typed conference notes are required.',
+      });
+    }
+    if (fields.noteKind === 'voice' && fields.typedNotes) {
+      context.addIssue({
+        code: 'custom',
+        path: ['typedNotes'],
+        message: 'Voice notes cannot also contain typed notes.',
+      });
+    }
+  });
+
+export const StartConferenceRequestSchema = z
+  .object({
+    briefingPackId: z.string().min(1).nullable().optional(),
+  })
+  .strict();
+
+export const ConfirmConferenceRequestSchema = z
+  .object({
+    correctedNotes: z.string().trim().min(1).max(20_000),
+    decisions: z.array(ConferenceDecisionProposalSchema).max(30),
+    actionItems: z.array(ConferenceActionProposalSchema).max(30),
+    resolvedUncertainties: z.array(
+      z
+        .object({
+          fieldPath: z.string().min(1),
+          correctedValue: z.string().trim().min(1).max(20_000),
+        })
+        .strict()
+    ),
+  })
+  .strict();
+
+export const UpdateActionItemSchema = z
+  .object({
+    status: ActionItemStatusSchema,
   })
   .strict();
 
@@ -521,7 +603,17 @@ export const CaseFileEntrySchema = z
   .object({
     id: z.string().min(1),
     captureId: z.string().min(1),
-    entryType: z.enum(['medication', 'instruction', 'lab_result', 'observation']),
+    sourceType: z.enum(['capture', 'conference']).default('capture'),
+    conferenceId: z.string().min(1).nullable().default(null),
+    actionItemStatus: ActionItemStatusSchema.nullable().default(null),
+    entryType: z.enum([
+      'medication',
+      'instruction',
+      'lab_result',
+      'observation',
+      'conference_decision',
+      'action_item',
+    ]),
     category: z.string().min(1),
     originalWording: z.string().min(1),
     valueAsWritten: z.string().nullable(),
@@ -549,10 +641,32 @@ export const ResidentCaseFileSchema = z
 
 export const BriefingCitationSchema = z
   .object({
-    documentId: z.string().min(1),
+    sourceType: z.enum(['capture', 'conference']).default('capture'),
+    documentId: z.string().min(1).nullable(),
     claimId: z.string().min(1).nullable(),
+    conferenceId: z.string().min(1).nullable().default(null),
+    conferenceItemId: z.string().min(1).nullable().default(null),
   })
-  .strict();
+  .strict()
+  .superRefine((citation, context) => {
+    const captureIsValid =
+      citation.sourceType === 'capture' &&
+      citation.documentId !== null &&
+      citation.conferenceId === null &&
+      citation.conferenceItemId === null;
+    const conferenceIsValid =
+      citation.sourceType === 'conference' &&
+      citation.documentId === null &&
+      citation.claimId === null &&
+      citation.conferenceId !== null &&
+      citation.conferenceItemId !== null;
+    if (!captureIsValid && !conferenceIsValid) {
+      context.addIssue({
+        code: 'custom',
+        message: 'Briefing citation must identify one capture or conference item.',
+      });
+    }
+  });
 
 export const BriefingItemSchema = z
   .object({
@@ -599,6 +713,8 @@ export const BriefingPackSnapshotSchema = z
     documentedMedicines: z.array(BriefingItemSchema),
     openSignals: z.array(ReconciliationFlagSchema),
     overdueAndUpcomingActions: z.array(BriefingItemSchema),
+    previousConferenceDecisions: z.array(BriefingItemSchema).default([]),
+    unfinishedConferenceActions: z.array(BriefingItemSchema).default([]),
     questionsForTeam: z.array(BriefingItemSchema),
     sources: z.array(BriefingSourceSchema).min(1),
   })
@@ -612,6 +728,63 @@ export const BriefingPackSchema = z
     snapshot: BriefingPackSnapshotSchema,
     pdfUrl: z.string().min(1),
     createdAt: z.string().datetime(),
+  })
+  .strict();
+
+export const ConferenceDecisionSchema = ConferenceDecisionProposalSchema.extend({
+  conferenceId: z.string().min(1),
+  residentId: z.string().min(1),
+  confirmedByActorId: z.string().min(1),
+  confirmedAt: z.string().datetime(),
+}).strict();
+
+export const ActionItemHistorySchema = z
+  .object({
+    id: z.string().min(1),
+    actionItemId: z.string().min(1),
+    actorId: z.string().min(1),
+    actorDisplayName: z.string().min(1),
+    fromStatus: ActionItemStatusSchema.nullable(),
+    toStatus: ActionItemStatusSchema,
+    createdAt: z.string().datetime(),
+  })
+  .strict();
+
+export const ActionItemSchema = ConferenceActionProposalSchema.extend({
+  conferenceId: z.string().min(1),
+  residentId: z.string().min(1),
+  status: ActionItemStatusSchema,
+  confirmedByActorId: z.string().min(1),
+  confirmedAt: z.string().datetime(),
+  updatedAt: z.string().datetime(),
+  history: z.array(ActionItemHistorySchema),
+}).strict();
+
+export const ConferenceSchema = z
+  .object({
+    id: z.string().min(1),
+    residentId: z.string().min(1),
+    briefingPackId: z.string().min(1).nullable(),
+    startedByActorId: z.string().min(1),
+    confirmedByActorId: z.string().min(1).nullable(),
+    status: ConferenceStatusSchema,
+    noteKind: ConferenceNoteKindSchema.nullable(),
+    rawNotes: z.string(),
+    correctedNotes: z.string().nullable(),
+    originalFilename: z.string().min(1).nullable(),
+    mimeType: z.string().min(1).nullable(),
+    sourceFileUrl: z.string().min(1).nullable(),
+    mediaDurationSeconds: z.number().positive().max(60).nullable(),
+    transcriptSegments: z.array(TranscriptSegmentSchema),
+    uncertainSpans: z.array(UncertainSpanSchema),
+    proposedDecisions: z.array(ConferenceDecisionProposalSchema),
+    proposedActionItems: z.array(ConferenceActionProposalSchema),
+    decisions: z.array(ConferenceDecisionSchema),
+    actionItems: z.array(ActionItemSchema),
+    startedAt: z.string().datetime(),
+    processedAt: z.string().datetime().nullable(),
+    confirmedAt: z.string().datetime().nullable(),
+    updatedAt: z.string().datetime(),
   })
   .strict();
 
@@ -643,6 +816,19 @@ export type CareInstructionClaim = z.infer<typeof CareInstructionClaimSchema>;
 export type LabResultClaim = z.infer<typeof LabResultClaimSchema>;
 export type ObservationCategory = z.infer<typeof ObservationCategorySchema>;
 export type ObservationClaim = z.infer<typeof ObservationClaimSchema>;
+export type ConferenceStatus = z.infer<typeof ConferenceStatusSchema>;
+export type ConferenceNoteKind = z.infer<typeof ConferenceNoteKindSchema>;
+export type ActionItemStatus = z.infer<typeof ActionItemStatusSchema>;
+export type ConferenceDecisionProposal = z.infer<
+  typeof ConferenceDecisionProposalSchema
+>;
+export type ConferenceActionProposal = z.infer<
+  typeof ConferenceActionProposalSchema
+>;
+export type ConferenceDecision = z.infer<typeof ConferenceDecisionSchema>;
+export type ActionItemHistory = z.infer<typeof ActionItemHistorySchema>;
+export type ActionItem = z.infer<typeof ActionItemSchema>;
+export type Conference = z.infer<typeof ConferenceSchema>;
 export type ClaimSet = z.infer<typeof ClaimSetSchema>;
 export type DemoActor = z.infer<typeof DemoActorSchema>;
 export type Resident = z.infer<typeof ResidentSchema>;

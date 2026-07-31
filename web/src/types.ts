@@ -299,7 +299,16 @@ export interface TranslationResponse {
 export interface CaseFileEntry {
   id: string;
   captureId: string;
-  entryType: 'medication' | 'instruction' | 'lab_result' | 'observation';
+  sourceType: 'capture' | 'conference';
+  conferenceId: string | null;
+  actionItemStatus: ActionItemStatus | null;
+  entryType:
+    | 'medication'
+    | 'instruction'
+    | 'lab_result'
+    | 'observation'
+    | 'conference_decision'
+    | 'action_item';
   category: string;
   originalWording: string;
   valueAsWritten: string | null;
@@ -435,8 +444,11 @@ export interface ReconciliationResponse {
 }
 
 export interface BriefingCitation {
-  documentId: string;
+  sourceType: 'capture' | 'conference';
+  documentId: string | null;
   claimId: string | null;
+  conferenceId: string | null;
+  conferenceItemId: string | null;
 }
 
 export interface BriefingItem {
@@ -466,6 +478,8 @@ export interface BriefingPackSnapshot {
   documentedMedicines: BriefingItem[];
   openSignals: ReconciliationFlag[];
   overdueAndUpcomingActions: BriefingItem[];
+  previousConferenceDecisions: BriefingItem[];
+  unfinishedConferenceActions: BriefingItem[];
   questionsForTeam: BriefingItem[];
   sources: Array<{
     documentId: string;
@@ -492,4 +506,95 @@ export interface BriefingPackResponse {
 
 export interface BriefingPacksResponse {
   briefingPacks: BriefingPack[];
+}
+
+export type ConferenceStatus = 'draft' | 'processed' | 'confirmed';
+export type ConferenceNoteKind = 'typed' | 'voice';
+export type ActionItemStatus =
+  | 'open'
+  | 'acknowledged'
+  | 'completed'
+  | 'cancelled';
+
+export interface ConferenceDecisionProposal {
+  id: string;
+  decisionAsWritten: string;
+  sourceDiscussionItemId: string | null;
+  sourceDiscussionItemLabelAsWritten: string | null;
+}
+
+export interface ConferenceActionProposal {
+  id: string;
+  actionAsWritten: string;
+  responsibleDiscipline: Discipline | null;
+  responsiblePersonAsWritten: string | null;
+  dueDateAsWritten: string | null;
+  dueDateIso: string | null;
+  sourceDiscussionItemId: string | null;
+  sourceDiscussionItemLabelAsWritten: string | null;
+}
+
+export interface ConferenceDecision extends ConferenceDecisionProposal {
+  conferenceId: string;
+  residentId: string;
+  confirmedByActorId: string;
+  confirmedAt: string;
+}
+
+export interface ActionItemHistory {
+  id: string;
+  actionItemId: string;
+  actorId: string;
+  actorDisplayName: string;
+  fromStatus: ActionItemStatus | null;
+  toStatus: ActionItemStatus;
+  createdAt: string;
+}
+
+export interface ActionItem extends ConferenceActionProposal {
+  conferenceId: string;
+  residentId: string;
+  status: ActionItemStatus;
+  confirmedByActorId: string;
+  confirmedAt: string;
+  updatedAt: string;
+  history: ActionItemHistory[];
+}
+
+export interface Conference {
+  id: string;
+  residentId: string;
+  briefingPackId: string | null;
+  startedByActorId: string;
+  confirmedByActorId: string | null;
+  status: ConferenceStatus;
+  noteKind: ConferenceNoteKind | null;
+  rawNotes: string;
+  correctedNotes: string | null;
+  originalFilename: string | null;
+  mimeType: string | null;
+  sourceFileUrl: string | null;
+  mediaDurationSeconds: number | null;
+  transcriptSegments: TranscriptSegment[];
+  uncertainSpans: UncertainSpan[];
+  proposedDecisions: ConferenceDecisionProposal[];
+  proposedActionItems: ConferenceActionProposal[];
+  decisions: ConferenceDecision[];
+  actionItems: ActionItem[];
+  startedAt: string;
+  processedAt: string | null;
+  confirmedAt: string | null;
+  updatedAt: string;
+}
+
+export interface ConferenceResponse {
+  conference: Conference;
+}
+
+export interface ConferencesResponse {
+  conferences: Conference[];
+}
+
+export interface ActionItemResponse {
+  actionItem: ActionItem;
 }

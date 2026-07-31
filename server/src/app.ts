@@ -17,6 +17,11 @@ import {
   createBriefingPacksRouter,
   createResidentBriefingPacksRouter,
 } from './routes/briefingPacks';
+import {
+  createActionItemsRouter,
+  createConferencesRouter,
+  createResidentConferencesRouter,
+} from './routes/conferences';
 import { createDocumentsRouter } from './routes/documents';
 import {
   createReconciliationFlagsRouter,
@@ -65,6 +70,7 @@ export function createApp({
     '/api/residents',
     createResidentBriefingPacksRouter(database, config, now)
   );
+  app.use('/api/residents', createResidentConferencesRouter(database, now));
   app.use(
     '/api/residents',
     createReconciliationRouter(
@@ -76,6 +82,8 @@ export function createApp({
   );
   app.use('/api/reconciliation-flags', createReconciliationFlagsRouter(database, now));
   app.use('/api/briefing-packs', createBriefingPacksRouter(database, config));
+  app.use('/api/conferences', createConferencesRouter(database, config, now));
+  app.use('/api/action-items', createActionItemsRouter(database, now));
   app.use(
     '/api/captures',
     createDocumentsRouter(database, config, now, translationGenerator)

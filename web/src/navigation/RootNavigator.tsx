@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import BriefingPackScreen from '../screens/BriefingPackScreen';
 import CaseHomeScreen from '../screens/CaseHomeScreen';
 import CaseListScreen from '../screens/CaseListScreen';
+import ConferenceScreen from '../screens/ConferenceScreen';
 import DocumentReviewScreen from '../screens/DocumentReviewScreen';
 import DocumentTranslationScreen from '../screens/DocumentTranslationScreen';
 import UploadDocumentScreen from '../screens/UploadDocumentScreen';
@@ -30,6 +31,10 @@ type RootStackParamList = {
   BriefingPack: {
     residentId: string;
     packId: string;
+  };
+  Conference: {
+    residentId: string;
+    conferenceId: string;
   };
 };
 
@@ -73,6 +78,7 @@ export default function RootNavigator({
             <CaseHomeScreen
               residentId={route.params.residentId}
               actorId={session.actorId}
+              canCoordinate={session.discipline === 'coordinator'}
               preferredLanguage={session.preferredLanguage}
               onBack={() => navigation.goBack()}
               onAddDocument={() =>
@@ -90,6 +96,12 @@ export default function RootNavigator({
                   packId,
                 })
               }
+              onOpenConference={(conferenceId) =>
+                navigation.navigate('Conference', {
+                  residentId: route.params.residentId,
+                  conferenceId,
+                })
+              }
             />
           )}
         </Stack.Screen>
@@ -97,6 +109,7 @@ export default function RootNavigator({
           {({ navigation, route }) => (
             <BriefingPackScreen
               actorId={session.actorId}
+              canCoordinate={session.discipline === 'coordinator'}
               packId={route.params.packId}
               onBack={() => navigation.goBack()}
               onOpenDocument={(documentId) =>
@@ -105,6 +118,23 @@ export default function RootNavigator({
                   documentId,
                 })
               }
+              onOpenConference={(conferenceId) =>
+                navigation.navigate('Conference', {
+                  residentId: route.params.residentId,
+                  conferenceId,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="Conference">
+          {({ navigation, route }) => (
+            <ConferenceScreen
+              actorId={session.actorId}
+              actorDiscipline={session.discipline}
+              canCoordinate={session.discipline === 'coordinator'}
+              conferenceId={route.params.conferenceId}
+              onBack={() => navigation.goBack()}
             />
           )}
         </Stack.Screen>

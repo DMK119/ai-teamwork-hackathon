@@ -12,6 +12,7 @@ import {
   apiErrorMessage,
   fetchBriefingPack,
   openBriefingPackPdf,
+  startConference,
 } from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
@@ -37,10 +38,12 @@ function BriefingItems({
   items,
   emptyText,
   onOpenDocument,
+  onOpenConference,
 }: {
   items: BriefingItem[];
   emptyText: string;
   onOpenDocument: (documentId: string) => void;
+  onOpenConference: (conferenceId: string) => void;
 }) {
   if (items.length === 0) {
     return <Text style={styles.emptyText}>{emptyText}</Text>;
@@ -56,13 +59,25 @@ function BriefingItems({
             {item.citations.map((citation) => (
               <Pressable
                 accessibilityRole="button"
-                key={`${citation.documentId}-${citation.claimId ?? ''}`}
-                onPress={() => onOpenDocument(citation.documentId)}
+                key={[
+                  citation.sourceType,
+                  citation.documentId,
+                  citation.claimId,
+                  citation.conferenceId,
+                  citation.conferenceItemId,
+                ].join('-')}
+                onPress={() =>
+                  citation.sourceType === 'conference'
+                    ? onOpenConference(citation.conferenceId!)
+                    : onOpenDocument(citation.documentId!)
+                }
                 style={styles.citationButton}
               >
                 <Text style={styles.citationText}>
-                  Capture {citation.documentId.slice(0, 8)}
-                  {citation.claimId ? ` · Claim ${citation.claimId.slice(-12)}` : ''} →
+                  {citation.sourceType === 'conference'
+                    ? `Conference ${citation.conferenceId!.slice(0, 8)} · Outcome ${citation.conferenceItemId!.slice(-12)}`
+                    : `Capture ${citation.documentId!.slice(0, 8)}${citation.claimId ? ` · Claim ${citation.claimId.slice(-12)}` : ''}`}{' '}
+                  →
                 </Text>
               </Pressable>
             ))}
@@ -76,17 +91,23 @@ function BriefingItems({
 export default function BriefingPackScreen({
   packId,
   actorId,
+  canCoordinate,
   onBack,
   onOpenDocument,
+  onOpenConference,
 }: {
   packId: string;
   actorId: string;
+  canCoordinate: boolean;
   onBack: () => void;
   onOpenDocument: (documentId: string) => void;
+  onOpenConference: (conferenceId: string) => void;
 }) {
   const [pack, setPack] = useState<BriefingPack | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const [conferenceError, setConferenceError] = useState<string | null>(null);
+  const [startingConference, setStartingConference] = useState(false);
 
   useEffect(() => {
     fetchBriefingPack(packId, actorId)
@@ -160,7 +181,47 @@ export default function BriefingPackScreen({
           >
             <Text style={styles.primaryButtonText}>Open local PDF ↗</Text>
           </Pressable>
+          {canCoordinate ? (
+            <Pressable
+              accessibilityRole="button"
+              disabled={startingConference}
+              onPress={async () => {
+                setStartingConference(true);
+                setConferenceError(null);
+                try {
+                  const conference = await startConference(
+                    pack.residentId,
+                    actorId,
+                    pack.id
+                  );
+                  onOpenConference(conference.id);
+                } catch (requestError) {
+                  setConferenceError(
+                    apiErrorMessage(
+                      requestError,
+                      'The conference workspace could not be started.'
+                    )
+                  );
+                } finally {
+                  setStartingConference(false);
+                }
+              }}
+              style={styles.secondaryButton}
+              testID="start-conference-from-pack"
+            >
+              {startingConference ? (
+                <ActivityIndicator color={colors.primary} />
+              ) : (
+                <Text style={styles.secondaryButtonText}>
+                  Start conference from this pack
+                </Text>
+              )}
+            </Pressable>
+          ) : null}
           {pdfError ? <Text style={styles.pdfError}>{pdfError}</Text> : null}
+          {conferenceError ? (
+            <Text style={styles.pdfError}>{conferenceError}</Text>
+          ) : null}
 
           <View style={styles.section}>
             <Text accessibilityRole="header" style={typography.subtitle}>
@@ -173,6 +234,7 @@ export default function BriefingPackScreen({
               emptyText="No confirmed change is recorded."
               items={snapshot.changesSincePreviousConference.items}
               onOpenDocument={onOpenDocument}
+              onOpenConference={onOpenConference}
             />
           </View>
 
@@ -189,6 +251,7 @@ export default function BriefingPackScreen({
                   emptyText="No confirmed item is recorded."
                   items={section.items}
                   onOpenDocument={onOpenDocument}
+                  onOpenConference={onOpenConference}
                 />
               </View>
             ))}
@@ -202,6 +265,7 @@ export default function BriefingPackScreen({
               emptyText="No medicine claim is recorded."
               items={snapshot.documentedMedicines}
               onOpenDocument={onOpenDocument}
+              onOpenConference={onOpenConference}
             />
           </View>
 
@@ -244,6 +308,31 @@ export default function BriefingPackScreen({
               emptyText="No unconflicted action is recorded."
               items={snapshot.overdueAndUpcomingActions}
               onOpenDocument={onOpenDocument}
+              onOpenConference={onOpenConference}
+            />
+          </View>
+
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={typography.subtitle}>
+              Previous conference decisions
+            </Text>
+            <BriefingItems
+              emptyText="No previous confirmed conference decision is recorded."
+              items={snapshot.previousConferenceDecisions}
+              onOpenConference={onOpenConference}
+              onOpenDocument={onOpenDocument}
+            />
+          </View>
+
+          <View style={styles.section}>
+            <Text accessibilityRole="header" style={typography.subtitle}>
+              Unfinished conference actions
+            </Text>
+            <BriefingItems
+              emptyText="No unfinished confirmed conference action is recorded."
+              items={snapshot.unfinishedConferenceActions}
+              onOpenConference={onOpenConference}
+              onOpenDocument={onOpenDocument}
             />
           </View>
 
@@ -255,6 +344,7 @@ export default function BriefingPackScreen({
               emptyText="No open signal question is recorded."
               items={snapshot.questionsForTeam}
               onOpenDocument={onOpenDocument}
+              onOpenConference={onOpenConference}
             />
           </View>
 
@@ -333,6 +423,17 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   primaryButtonText: { color: colors.primaryText, fontSize: 17, fontWeight: '800' },
+  secondaryButton: {
+    ...touchTarget,
+    alignSelf: 'flex-start',
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: 12,
+    marginTop: spacing.sm,
+  },
+  secondaryButtonText: { color: colors.primary, fontSize: 17, fontWeight: '800' },
   pdfError: { ...typography.body, color: colors.warningText, marginTop: spacing.sm },
   section: {
     backgroundColor: colors.surface,

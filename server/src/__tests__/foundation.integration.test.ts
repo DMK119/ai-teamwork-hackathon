@@ -45,7 +45,7 @@ describe('Care Circle foundation', () => {
       service: 'care-circle-translator',
       fixtureMode: true,
       mistralConfigured: false,
-      schemaVersion: 7,
+      schemaVersion: 8,
     });
     expect(JSON.stringify(response.body)).not.toContain('apiKey');
   });
@@ -179,6 +179,11 @@ describe('Care Circle foundation', () => {
         'reconciliation_runs',
         'reconciliation_flags',
         'interaction_rules',
+        'briefing_packs',
+        'conferences',
+        'conference_decisions',
+        'action_items',
+        'action_item_events',
         'activity_log',
       ])
     );

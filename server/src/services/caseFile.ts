@@ -15,6 +15,27 @@ interface CaptureAuthorRow {
   author_display_name: string;
 }
 
+interface ConferenceDecisionEntryRow {
+  id: string;
+  conference_id: string;
+  decision_as_written: string;
+  confirmed_at: string;
+  author_id: string;
+  author_display_name: string;
+}
+
+interface ConferenceActionEntryRow {
+  id: string;
+  conference_id: string;
+  action_as_written: string;
+  responsible_discipline: Discipline | null;
+  due_date_as_written: string | null;
+  status: 'open' | 'acknowledged' | 'completed' | 'cancelled';
+  confirmed_at: string;
+  author_id: string;
+  author_display_name: string;
+}
+
 function sourceTiming(
   document: ConfirmedDocument,
   sourceBlockIds: string[]
@@ -47,6 +68,9 @@ function sourceEntry(
   return {
     id: source.id,
     captureId: document.id,
+    sourceType: 'capture' as const,
+    conferenceId: null,
+    actionItemStatus: null,
     discipline: document.discipline,
     authorId: author.author_id,
     authorDisplayName: author.author_display_name,
@@ -146,13 +170,97 @@ export function buildResidentCaseFile(
     }
   }
 
+  if (!discipline || discipline === 'coordinator') {
+    const decisions = database
+      .prepare(
+        `SELECT
+           cd.id,
+           cd.conference_id,
+           cd.decision_as_written,
+           cd.confirmed_at,
+           cd.confirmed_by_actor_id AS author_id,
+           da.display_name AS author_display_name
+         FROM conference_decisions cd
+         JOIN demo_actors da ON da.id = cd.confirmed_by_actor_id
+         WHERE cd.resident_id = ?`
+      )
+      .all(residentId) as unknown as ConferenceDecisionEntryRow[];
+    for (const decision of decisions) {
+      entries.push({
+        id: decision.id,
+        captureId: decision.conference_id,
+        sourceType: 'conference',
+        conferenceId: decision.conference_id,
+        actionItemStatus: null,
+        entryType: 'conference_decision',
+        category: 'conference_decision',
+        originalWording: decision.decision_as_written,
+        valueAsWritten: null,
+        unitAsWritten: null,
+        observedDateAsWritten: null,
+        discipline: 'coordinator',
+        authorId: decision.author_id,
+        authorDisplayName: decision.author_display_name,
+        confirmedAt: decision.confirmed_at,
+        confidence: 'high',
+        sourcePage: null,
+        sourceBlockIds: [],
+        sourceStartSeconds: null,
+        sourceEndSeconds: null,
+      });
+    }
+  }
+
+  const actionRows = database
+    .prepare(
+      `SELECT
+         ai.id,
+         ai.conference_id,
+         ai.action_as_written,
+         ai.responsible_discipline,
+         ai.due_date_as_written,
+         ai.status,
+         ai.confirmed_at,
+         ai.confirmed_by_actor_id AS author_id,
+         da.display_name AS author_display_name
+       FROM action_items ai
+       JOIN demo_actors da ON da.id = ai.confirmed_by_actor_id
+       WHERE ai.resident_id = ?`
+    )
+    .all(residentId) as unknown as ConferenceActionEntryRow[];
+  for (const action of actionRows) {
+    if (discipline && action.responsible_discipline !== discipline) continue;
+    entries.push({
+      id: action.id,
+      captureId: action.conference_id,
+      sourceType: 'conference',
+      conferenceId: action.conference_id,
+      actionItemStatus: action.status,
+      entryType: 'action_item',
+      category: 'conference_action',
+      originalWording: action.action_as_written,
+      valueAsWritten: null,
+      unitAsWritten: null,
+      observedDateAsWritten: action.due_date_as_written,
+      discipline: action.responsible_discipline,
+      authorId: action.author_id,
+      authorDisplayName: action.author_display_name,
+      confirmedAt: action.confirmed_at,
+      confidence: 'high',
+      sourcePage: null,
+      sourceBlockIds: [],
+      sourceStartSeconds: null,
+      sourceEndSeconds: null,
+    });
+  }
+
   entries.sort(
     (left, right) =>
       right.confirmedAt.localeCompare(left.confirmedAt) || left.id.localeCompare(right.id)
   );
   return ResidentCaseFileSchema.parse({
     residentId,
-    refreshedAt: documents[0]?.confirmedAt ?? null,
+    refreshedAt: entries[0]?.confirmedAt ?? null,
     entries,
   });
 }

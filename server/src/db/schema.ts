@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS schema_metadata (
@@ -270,6 +270,78 @@ export const SCHEMA_STATEMENTS = [
     pdf_url TEXT NOT NULL,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS conferences (
+    id TEXT PRIMARY KEY,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    source_briefing_pack_id TEXT REFERENCES briefing_packs(id) ON DELETE SET NULL,
+    started_by_actor_id TEXT NOT NULL REFERENCES demo_actors(id),
+    confirmed_by_actor_id TEXT REFERENCES demo_actors(id),
+    status TEXT NOT NULL CHECK (status IN ('draft', 'processed', 'confirmed')),
+    note_kind TEXT CHECK (note_kind IN ('typed', 'voice')),
+    raw_notes TEXT NOT NULL DEFAULT '',
+    corrected_notes TEXT,
+    original_filename TEXT,
+    mime_type TEXT,
+    source_file_url TEXT,
+    media_duration_seconds REAL CHECK (
+      media_duration_seconds IS NULL
+      OR (media_duration_seconds > 0 AND media_duration_seconds <= 60)
+    ),
+    transcript_segments_json TEXT NOT NULL DEFAULT '[]',
+    uncertain_spans_json TEXT NOT NULL DEFAULT '[]',
+    proposed_decisions_json TEXT NOT NULL DEFAULT '[]',
+    proposed_action_items_json TEXT NOT NULL DEFAULT '[]',
+    started_at TEXT NOT NULL,
+    processed_at TEXT,
+    confirmed_at TEXT,
+    updated_at TEXT NOT NULL,
+    CHECK (
+      (status = 'draft' AND confirmed_at IS NULL AND confirmed_by_actor_id IS NULL)
+      OR (status = 'processed' AND processed_at IS NOT NULL AND confirmed_at IS NULL AND confirmed_by_actor_id IS NULL)
+      OR (status = 'confirmed' AND processed_at IS NOT NULL AND confirmed_at IS NOT NULL AND confirmed_by_actor_id IS NOT NULL)
+    )
+  )`,
+  `CREATE TABLE IF NOT EXISTS conference_decisions (
+    id TEXT PRIMARY KEY,
+    conference_id TEXT NOT NULL REFERENCES conferences(id) ON DELETE CASCADE,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    decision_as_written TEXT NOT NULL,
+    source_discussion_item_id TEXT,
+    source_discussion_item_label_as_written TEXT,
+    confirmed_by_actor_id TEXT NOT NULL REFERENCES demo_actors(id),
+    confirmed_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS action_items (
+    id TEXT PRIMARY KEY,
+    conference_id TEXT NOT NULL REFERENCES conferences(id) ON DELETE CASCADE,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    action_as_written TEXT NOT NULL,
+    responsible_discipline TEXT CHECK (responsible_discipline IN (
+      'registered_nurse',
+      'physiotherapy',
+      'dietetics',
+      'general_practice',
+      'pharmacy',
+      'coordinator'
+    )),
+    responsible_person_as_written TEXT,
+    due_date_as_written TEXT,
+    due_date_iso TEXT,
+    source_discussion_item_id TEXT,
+    source_discussion_item_label_as_written TEXT,
+    status TEXT NOT NULL CHECK (status IN ('open', 'acknowledged', 'completed', 'cancelled')),
+    confirmed_by_actor_id TEXT NOT NULL REFERENCES demo_actors(id),
+    confirmed_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS action_item_events (
+    id TEXT PRIMARY KEY,
+    action_item_id TEXT NOT NULL REFERENCES action_items(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL REFERENCES demo_actors(id),
+    from_status TEXT CHECK (from_status IN ('open', 'acknowledged', 'completed', 'cancelled')),
+    to_status TEXT NOT NULL CHECK (to_status IN ('open', 'acknowledged', 'completed', 'cancelled')),
+    created_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS activity_log (
     id TEXT PRIMARY KEY,
     resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
@@ -293,11 +365,19 @@ export const SCHEMA_STATEMENTS = [
    ON reconciliation_flags(resident_id, status)
    WHERE status = 'open'`,
   'CREATE INDEX IF NOT EXISTS idx_briefing_packs_resident_created ON briefing_packs(resident_id, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_conferences_resident_started ON conferences(resident_id, started_at)',
+  'CREATE INDEX IF NOT EXISTS idx_conference_decisions_resident_confirmed ON conference_decisions(resident_id, confirmed_at)',
+  'CREATE INDEX IF NOT EXISTS idx_action_items_resident_status_due ON action_items(resident_id, status, due_date_iso)',
+  'CREATE INDEX IF NOT EXISTS idx_action_item_events_item_created ON action_item_events(action_item_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_activity_resident_created ON activity_log(resident_id, created_at)',
 ] as const;
 
 export const DROP_SCHEMA_STATEMENTS = [
   'DROP TABLE IF EXISTS activity_log',
+  'DROP TABLE IF EXISTS action_item_events',
+  'DROP TABLE IF EXISTS action_items',
+  'DROP TABLE IF EXISTS conference_decisions',
+  'DROP TABLE IF EXISTS conferences',
   'DROP TABLE IF EXISTS briefing_packs',
   'DROP TABLE IF EXISTS reconciliation_flags',
   'DROP TABLE IF EXISTS reconciliation_runs',

@@ -137,12 +137,19 @@ def discipline_label(value):
 
 
 def citation_text(citations):
-    return " | ".join(
-        f"Capture {item['documentId']} / Claim {item['claimId']}"
-        if item.get("claimId")
-        else f"Capture {item['documentId']}"
-        for item in citations
-    )
+    labels = []
+    for item in citations:
+        if item.get("sourceType", "capture") == "conference":
+            labels.append(
+                f"Conference {item.get('conferenceId')} / Outcome {item.get('conferenceItemId')}"
+            )
+        elif item.get("claimId"):
+            labels.append(
+                f"Capture {item.get('documentId')} / Claim {item.get('claimId')}"
+            )
+        else:
+            labels.append(f"Capture {item.get('documentId')}")
+    return " | ".join(labels)
 
 
 def add_items(story, items, empty_text="No confirmed item recorded."):
@@ -233,6 +240,20 @@ for signal in pack["openSignals"]:
 
 story.append(Paragraph("Overdue and upcoming actions", styles["Section"]))
 add_items(story, pack["overdueAndUpcomingActions"], "No unconflicted action is recorded.")
+
+story.append(Paragraph("Previous conference decisions", styles["Section"]))
+add_items(
+    story,
+    pack.get("previousConferenceDecisions", []),
+    "No previous confirmed conference decision is recorded.",
+)
+
+story.append(Paragraph("Unfinished conference actions", styles["Section"]))
+add_items(
+    story,
+    pack.get("unfinishedConferenceActions", []),
+    "No unfinished confirmed conference action is recorded.",
+)
 
 story.append(Paragraph("Questions requiring team confirmation", styles["Section"]))
 add_items(story, pack["questionsForTeam"], "No open signal question is recorded.")

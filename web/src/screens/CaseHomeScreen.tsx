@@ -14,11 +14,13 @@ import {
   apiErrorMessage,
   fetchBriefingPacks,
   fetchCaseFile,
+  fetchConferences,
   fetchDocuments,
   fetchResident,
   fetchResidentSummary,
   generateBriefingPack,
   runReconciliation,
+  startConference,
   updateReconciliationFlag,
 } from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
@@ -26,6 +28,7 @@ import { colors, contentWidth, spacing, touchTarget, typography } from '../theme
 import type {
   BriefingPack,
   CaseFileEntry,
+  Conference,
   ConfirmedDocument,
   Discipline,
   DocumentType,
@@ -71,6 +74,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   appointment: 'Appointments & referrals',
   test: 'Tests & monitoring',
   referral: 'Appointments & referrals',
+  conference_decision: 'Conference decision',
+  conference_action: 'Conference action',
   other: 'Other observation',
 };
 
@@ -82,6 +87,11 @@ function disciplineLabel(discipline: Discipline | null): string {
 }
 
 function sourceLabel(entry: CaseFileEntry): string {
+  if (entry.sourceType === 'conference') {
+    return entry.actionItemStatus
+      ? `conference action · ${entry.actionItemStatus}`
+      : 'conference decision';
+  }
   if (entry.sourceStartSeconds !== null) {
     return `audio ${entry.sourceStartSeconds.toFixed(0)}–${entry.sourceEndSeconds?.toFixed(0) ?? '?'} sec`;
   }
@@ -95,25 +105,30 @@ function sourceLabel(entry: CaseFileEntry): string {
 export default function CaseHomeScreen({
   residentId,
   actorId,
+  canCoordinate,
   preferredLanguage,
   onBack,
   onAddDocument,
   onOpenDocument,
   onOpenBriefingPack,
+  onOpenConference,
 }: {
   residentId: string;
   actorId: string;
+  canCoordinate: boolean;
   preferredLanguage: Language;
   onBack: () => void;
   onAddDocument: () => void;
   onOpenDocument: (documentId: string) => void;
   onOpenBriefingPack: (packId: string) => void;
+  onOpenConference: (conferenceId: string) => void;
 }) {
   const [resident, setResident] = useState<Resident | null>(null);
   const [documents, setDocuments] = useState<ConfirmedDocument[]>([]);
   const [caseFile, setCaseFile] = useState<ResidentCaseFile | null>(null);
   const [summary, setSummary] = useState<ResidentSummary | null>(null);
   const [briefingPacks, setBriefingPacks] = useState<BriefingPack[]>([]);
+  const [conferences, setConferences] = useState<Conference[]>([]);
   const [disciplineFilter, setDisciplineFilter] = useState<Discipline | 'all'>('all');
   const [error, setError] = useState(false);
   const [reconciliationError, setReconciliationError] = useState<string | null>(null);
@@ -121,6 +136,8 @@ export default function CaseHomeScreen({
   const [updatingFlagId, setUpdatingFlagId] = useState<string | null>(null);
   const [generatingBriefing, setGeneratingBriefing] = useState(false);
   const [briefingError, setBriefingError] = useState<string | null>(null);
+  const [startingConference, setStartingConference] = useState(false);
+  const [conferenceError, setConferenceError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(false);
@@ -131,6 +148,7 @@ export default function CaseHomeScreen({
       fetchCaseFile(residentId, actorId),
       fetchResidentSummary(residentId, actorId),
       fetchBriefingPacks(residentId, actorId),
+      fetchConferences(residentId, actorId),
     ])
       .then(
         ([
@@ -139,12 +157,14 @@ export default function CaseHomeScreen({
           loadedCaseFile,
           loadedSummary,
           loadedBriefingPacks,
+          loadedConferences,
         ]) => {
           setResident(loadedResident);
           setDocuments(loadedDocuments);
           setCaseFile(loadedCaseFile);
           setSummary(loadedSummary);
           setBriefingPacks(loadedBriefingPacks);
+          setConferences(loadedConferences);
         }
       )
       .catch(() => setError(true));
@@ -221,6 +241,28 @@ export default function CaseHomeScreen({
       );
     } finally {
       setGeneratingBriefing(false);
+    }
+  };
+
+  const createConference = async () => {
+    setStartingConference(true);
+    setConferenceError(null);
+    try {
+      const conference = await startConference(residentId, actorId);
+      setConferences((current) => [
+        conference,
+        ...current.filter((item) => item.id !== conference.id),
+      ]);
+      onOpenConference(conference.id);
+    } catch (requestError) {
+      setConferenceError(
+        apiErrorMessage(
+          requestError,
+          'The care-conference workspace could not be started.'
+        )
+      );
+    } finally {
+      setStartingConference(false);
     }
   };
 
@@ -342,7 +384,11 @@ export default function CaseHomeScreen({
                         accessibilityLabel={`Open source for ${entry.originalWording}`}
                         accessibilityRole="button"
                         key={entry.id}
-                        onPress={() => onOpenDocument(entry.captureId)}
+                        onPress={() =>
+                          entry.sourceType === 'conference'
+                            ? onOpenConference(entry.conferenceId!)
+                            : onOpenDocument(entry.captureId)
+                        }
                         style={({ pressed }) => [
                           styles.caseFileCard,
                           pressed && styles.documentCardPressed,
@@ -380,9 +426,82 @@ export default function CaseHomeScreen({
                           }).format(new Date(entry.confirmedAt))}
                         </Text>
                         <Text style={styles.sourceReference}>
-                          {entry.confidence.toUpperCase()} CONFIDENCE · {sourceLabel(entry)} · Open
-                          source →
+                          {entry.sourceType === 'conference'
+                            ? `CONFIRMED · ${sourceLabel(entry)} · Open conference →`
+                            : `${entry.confidence.toUpperCase()} CONFIDENCE · ${sourceLabel(entry)} · Open source →`}
                         </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.section}>
+                <View style={styles.sectionHeading}>
+                  <View style={styles.sectionCopy}>
+                    <Text accessibilityRole="header" style={typography.subtitle}>
+                      Conference outcomes
+                    </Text>
+                    <Text style={styles.sectionDescription}>
+                      The coordinator reviews AI proposals before decisions and actions enter
+                      this resident record.
+                    </Text>
+                  </View>
+                  {canCoordinate ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      disabled={startingConference}
+                      onPress={createConference}
+                      style={[
+                        styles.addButton,
+                        startingConference && styles.disabledButton,
+                      ]}
+                      testID="start-conference-from-resident"
+                    >
+                      {startingConference ? (
+                        <ActivityIndicator color={colors.primaryText} />
+                      ) : (
+                        <Text style={styles.addButtonText}>Start conference</Text>
+                      )}
+                    </Pressable>
+                  ) : null}
+                </View>
+                {conferenceError ? (
+                  <View accessibilityLiveRegion="polite" style={styles.reconciliationError}>
+                    <Text style={styles.errorText}>{conferenceError}</Text>
+                  </View>
+                ) : null}
+                {conferences.length === 0 ? (
+                  <View style={styles.noSignals}>
+                    <Text style={styles.emptyTitle}>No conference recorded yet</Text>
+                    <Text style={styles.emptyText}>
+                      A coordinator can start from this profile or from a saved briefing pack.
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.itemList}>
+                    {conferences.map((conference) => (
+                      <Pressable
+                        accessibilityRole="button"
+                        key={conference.id}
+                        onPress={() => onOpenConference(conference.id)}
+                        style={styles.briefingCard}
+                        testID={`conference-card-${conference.id}`}
+                      >
+                        <Text style={styles.categoryLabel}>
+                          {conference.status.toUpperCase()}
+                        </Text>
+                        <Text style={styles.briefingTitle}>
+                          {new Intl.DateTimeFormat('en-AU', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          }).format(new Date(conference.startedAt))}
+                        </Text>
+                        <Text style={styles.documentClaims}>
+                          {conference.decisions.length} confirmed decisions ·{' '}
+                          {conference.actionItems.length} confirmed actions
+                        </Text>
+                        <Text style={styles.openDocument}>Open conference workspace →</Text>
                       </Pressable>
                     ))}
                   </View>

@@ -6,10 +6,19 @@ import type {
   BriefingPack,
   BriefingPackResponse,
   BriefingPacksResponse,
+  ActionItem,
+  ActionItemResponse,
+  ActionItemStatus,
   CaptureContext,
   CaptureKind,
   CaseFileResponse,
   ClaimSet,
+  Conference,
+  ConferenceActionProposal,
+  ConferenceDecisionProposal,
+  ConferenceNoteKind,
+  ConferenceResponse,
+  ConferencesResponse,
   ConfirmedDocument,
   DemoActor,
   DocumentDraft,
@@ -153,6 +162,110 @@ export async function fetchBriefingPack(
     actorConfig(actorId)
   );
   return data.briefingPack;
+}
+
+export async function fetchConferences(
+  residentId: string,
+  actorId: string
+): Promise<Conference[]> {
+  const { data } = await api.get<ConferencesResponse>(
+    `/api/residents/${residentId}/conferences`,
+    actorConfig(actorId)
+  );
+  return data.conferences;
+}
+
+export async function startConference(
+  residentId: string,
+  actorId: string,
+  briefingPackId: string | null = null
+): Promise<Conference> {
+  const { data } = await api.post<ConferenceResponse>(
+    `/api/residents/${residentId}/conferences`,
+    { briefingPackId },
+    actorConfig(actorId)
+  );
+  return data.conference;
+}
+
+export async function fetchConference(
+  conferenceId: string,
+  actorId: string
+): Promise<Conference> {
+  const { data } = await api.get<ConferenceResponse>(
+    `/api/conferences/${conferenceId}`,
+    actorConfig(actorId)
+  );
+  return data.conference;
+}
+
+export async function processConferenceNotes({
+  conferenceId,
+  actorId,
+  noteKind,
+  typedNotes,
+  mediaDurationSeconds,
+  file,
+}: {
+  conferenceId: string;
+  actorId: string;
+  noteKind: ConferenceNoteKind;
+  typedNotes: string | null;
+  mediaDurationSeconds: number | null;
+  file: File | null;
+}): Promise<Conference> {
+  const form = new FormData();
+  form.append('noteKind', noteKind);
+  if (typedNotes) form.append('typedNotes', typedNotes);
+  if (mediaDurationSeconds !== null) {
+    form.append('mediaDurationSeconds', String(mediaDurationSeconds));
+  }
+  if (file) form.append('file', file, file.name);
+  const { data } = await api.post<ConferenceResponse>(
+    `/api/conferences/${conferenceId}/process-notes`,
+    form,
+    actorConfig(actorId)
+  );
+  return data.conference;
+}
+
+export async function confirmConferenceOutcomes({
+  conferenceId,
+  actorId,
+  correctedNotes,
+  decisions,
+  actionItems,
+  resolvedUncertainties,
+}: {
+  conferenceId: string;
+  actorId: string;
+  correctedNotes: string;
+  decisions: ConferenceDecisionProposal[];
+  actionItems: ConferenceActionProposal[];
+  resolvedUncertainties: Array<{
+    fieldPath: string;
+    correctedValue: string;
+  }>;
+}): Promise<Conference> {
+  const { data } = await api.post<ConferenceResponse>(
+    `/api/conferences/${conferenceId}/confirm-outcomes`,
+    { correctedNotes, decisions, actionItems, resolvedUncertainties },
+    actorConfig(actorId)
+  );
+  return data.conference;
+}
+
+export async function updateActionItemStatus(
+  actionItemId: string,
+  actorId: string,
+  status: ActionItemStatus
+): Promise<ActionItem> {
+  const { data } = await api.patch<ActionItemResponse>(
+    `/api/action-items/${actionItemId}`,
+    { status },
+    actorConfig(actorId)
+  );
+  return data.actionItem;
 }
 
 export async function openBriefingPackPdf(
