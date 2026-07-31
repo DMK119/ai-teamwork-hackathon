@@ -31,7 +31,8 @@
         {
           "microphonePermission": "Used to record voice notes for case observations."
         }
-      ]
+      ],
+      "expo-status-bar"
     ]
   }
 }

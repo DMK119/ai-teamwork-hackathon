@@ -24,6 +24,8 @@ server/uploads/*
 !server/uploads/.gitkeep
 server/data/*.sqlite
 server/data/*.sqlite3
+server/data/*.sqlite-shm
+server/data/*.sqlite-wal
 
 # logs
 npm-debug.log*
