@@ -207,6 +207,7 @@ async function addVisibleContext({
 }): Promise<string> {
   const response = await client.post('/v1/chat/completions', {
     model: config.models.vision,
+    temperature: 0,
     messages: [
       {
         role: 'system',
@@ -269,9 +270,11 @@ async function transcribeVoice({
     headers: form.getHeaders(),
   });
   const parsed = AudioTranscriptionSchema.parse(response.data);
-  const transcriptSegments = (parsed.segments ?? [
-    { start: 0, end: 1, text: parsed.text, confidence: null },
-  ]).map((segment, index) => ({
+  const suppliedSegments =
+    parsed.segments && parsed.segments.length > 0
+      ? parsed.segments
+      : [{ start: 0, end: 1, text: parsed.text, confidence: null }];
+  const transcriptSegments = suppliedSegments.map((segment, index) => ({
     id: `transcript-segment-${index + 1}`,
     startSeconds: segment.start,
     endSeconds: segment.end,
@@ -313,12 +316,13 @@ async function structureClaims({
 }): Promise<Pick<ProcessedDocument, 'claims' | 'observations' | 'uncertainSpans'>> {
   const response = await client.post('/v1/chat/completions', {
     model: config.models.text,
+    temperature: 0,
     response_format: { type: 'json_object' },
     messages: [
       {
         role: 'system',
         content:
-          'Extract only explicit source claims. Return strict JSON with exactly two keys: claims and uncertainSpans. claims must contain medications, instructions, and labResults arrays matching the supplied contract. Use source wording verbatim. Never infer medicine identity from appearance, never guess unclear characters, and never add advice, a diagnosis, or a dose. IDs must be unique strings. sourcePage is zero-based. sourceBlockIds may only use supplied block IDs. Mark every unclear field in uncertainSpans with resolved=false.',
+          'Extract only explicit source claims. Return strict JSON with exactly three keys: claims, observations, and uncertainSpans. claims must contain medications, instructions, and labResults arrays matching the supplied contract. Use source wording verbatim. For each medication, nameAsWritten contains only the medicine name exactly as shown; never append its dose, route, schedule, or instruction. Put the exact dose in doseAsWritten. Never infer medicine identity from appearance, never guess unclear characters, and never add advice, a diagnosis, or a dose. IDs must be unique strings. sourcePage is zero-based. sourceBlockIds may only use supplied block IDs. Mark every unclear field in uncertainSpans with resolved=false.',
       },
       {
         role: 'user',
@@ -331,7 +335,7 @@ async function structureClaims({
             medications: [
               {
                 id: 'string',
-                nameAsWritten: 'string',
+                nameAsWritten: 'exact medicine name only; exclude dose and schedule',
                 normalizedName: 'lowercase string or null',
                 doseAsWritten: 'string or null',
                 routeAsWritten: 'string or null',
@@ -429,6 +433,53 @@ async function structureClaims({
   ].flatMap((claim) => claim.sourceBlockIds);
   if (sourceIds.some((sourceId) => !knownBlockIds.has(sourceId))) {
     throw new DocumentProcessingError('Structured extraction referenced an unknown source block.');
+  }
+
+  const sourceWording = [
+    ...structured.claims.medications.flatMap((claim) => [
+      claim.nameAsWritten,
+      claim.doseAsWritten,
+      claim.routeAsWritten,
+      claim.frequencyAsWritten,
+      claim.timingAsWritten,
+      claim.foodInstructionAsWritten,
+      claim.indicationAsWritten,
+      claim.prescriberAsWritten,
+    ]),
+    ...structured.claims.instructions.flatMap((claim) => [
+      claim.instructionAsWritten,
+      claim.dueDateAsWritten,
+      claim.responsiblePartyAsWritten,
+    ]),
+    ...structured.claims.labResults.flatMap((claim) => [
+      claim.testNameAsWritten,
+      claim.valueAsWritten,
+      claim.unitAsWritten,
+      claim.referenceRangeAsWritten,
+      claim.collectionDateAsWritten,
+    ]),
+    ...structured.observations.flatMap((claim) => [
+      claim.textAsWritten,
+      claim.valueAsWritten,
+      claim.unitAsWritten,
+      claim.observedDateAsWritten,
+    ]),
+  ].filter((value): value is string => Boolean(value));
+  if (sourceWording.some((wording) => !rawText.includes(wording))) {
+    throw new DocumentProcessingError(
+      'Structured extraction added wording that was not present in the source.'
+    );
+  }
+  if (
+    structured.claims.medications.some(
+      (claim) =>
+        claim.doseAsWritten !== null &&
+        claim.nameAsWritten.includes(claim.doseAsWritten)
+    )
+  ) {
+    throw new DocumentProcessingError(
+      'Structured extraction merged a medicine dose into its name.'
+    );
   }
 
   return {
@@ -592,14 +643,45 @@ export async function processDocument({
       });
     }
 
-    const structured = await structureClaims({
-      client,
-      config,
-      draftId,
-      documentType,
-      rawText,
-      provenance,
-    });
+    let structured:
+      | Pick<
+          ProcessedDocument,
+          'claims' | 'observations' | 'uncertainSpans'
+        >
+      | null = null;
+    let lastValidationFailure =
+      'The response did not match the structured extraction schema.';
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        structured = await structureClaims({
+          client,
+          config,
+          draftId,
+          documentType,
+          rawText,
+          provenance,
+        });
+        break;
+      } catch (error) {
+        if (error instanceof DocumentProcessingError) {
+          lastValidationFailure = error.message;
+        } else if (error instanceof z.ZodError) {
+          lastValidationFailure = `Schema issues: ${error.issues
+            .slice(0, 6)
+            .map(
+              (issue) =>
+                `${issue.path.join('.') || 'response'} (${issue.code})`
+            )
+            .join(', ')}`;
+        }
+        // Retry one malformed, source-altering, or structurally invalid response.
+      }
+    }
+    if (!structured) {
+      throw new DocumentProcessingError(
+        `Structured extraction validation failed after one retry. ${lastValidationFailure}`
+      );
+    }
 
     return {
       rawText,

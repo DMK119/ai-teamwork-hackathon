@@ -12,6 +12,7 @@
     "test:integration": "npm --prefix server run test:integration",
     "test:e2e": "playwright test",
     "test:e2e:accessibility": "playwright test e2e/accessibility.spec.ts e2e/responsive.mobile.spec.ts",
+    "smoke:live": "npm --prefix server run smoke:live --",
     "demo:reset": "npm --prefix server run demo:reset"
   },
   "devDependencies": {

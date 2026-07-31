@@ -100,7 +100,8 @@ Set `FIXTURE_MODE=false` and add `MISTRAL_API_KEY` in `server/.env` to use the
 live synthetic path:
 
 - Mistral OCR reads document/image text and confidence blocks.
-- Pixtral adds visible context for supported photo captures.
+- A current vision-capable Mistral model provides the photo-context path
+  originally designed for Pixtral Large, which Mistral has now deprecated.
 - Voxtral transcribes short voice memos and conference audio.
 - A Mistral text model produces schema-constrained structured observations,
   translations, and conference proposals.
@@ -111,7 +112,33 @@ Live failures preserve the draft and return a retryable error. The server never
 substitutes fabricated fixture claims for an arbitrary live upload.
 
 Model aliases are configurable in `server/.env`; the final live acceptance
-stage verifies the aliases against the configured account before the demo.
+script verifies each alias against the models available to the configured
+account before processing any source.
+
+### Synthetic live acceptance
+
+The live smoke script uses an isolated temporary database and upload directory.
+It prints model names, timings, and evidence counts only—never the API key or
+source wording. Pass it a short synthetic spoken WAV no longer than 60 seconds:
+
+```bash
+npm run smoke:live -- /absolute/path/to/synthetic-care-memo.wav
+```
+
+On macOS, this creates a disposable synthetic memo suitable for the check:
+
+```bash
+say -o /private/tmp/care-circle-live-smoke.aiff "Resident ate half of lunch and drank two hundred millilitres of water."
+ffmpeg -y -i /private/tmp/care-circle-live-smoke.aiff -ar 16000 -ac 1 /private/tmp/care-circle-live-smoke.wav
+npm run smoke:live -- /private/tmp/care-circle-live-smoke.wav
+```
+
+The check lists the account’s current models, then exercises handwriting OCR,
+photo vision context, structured confirmation, Voxtral transcription,
+caregiver translation, deterministic-signal explanation, and conference
+proposal confirmation through the same API routes and validators as the app.
+Any unavailable model, unresolved uncertainty, schema mismatch, source-string
+change, added unsafe direction, or failed confirmation makes the command fail.
 
 ## Verification
 

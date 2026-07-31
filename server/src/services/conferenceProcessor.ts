@@ -224,10 +224,12 @@ async function transcribeVoice(
     headers: form.getHeaders(),
   });
   const parsed = AudioTranscriptionSchema.parse(response.data);
+  const suppliedSegments =
+    parsed.segments && parsed.segments.length > 0
+      ? parsed.segments
+      : [{ start: 0, end: 1, text: parsed.text, confidence: null }];
   const transcriptSegments = TranscriptSegmentSchema.array().parse(
-    (parsed.segments ?? [
-      { start: 0, end: 1, text: parsed.text, confidence: null },
-    ]).map((segment, index) => ({
+    suppliedSegments.map((segment, index) => ({
       id: `conference-transcript-segment-${index + 1}`,
       startSeconds: segment.start,
       endSeconds: segment.end,
@@ -297,6 +299,7 @@ async function structureLiveNotes(
 }> {
   const response = await client.post('/v1/chat/completions', {
     model: config.models.text,
+    temperature: 0,
     response_format: { type: 'json_object' },
     messages: [
       {
