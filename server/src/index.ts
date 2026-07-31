@@ -1,39 +1,28 @@
 import 'dotenv/config';
-import './seed';
 
-import path from 'node:path';
-import cors from 'cors';
-import express from 'express';
+import { createApp } from './app';
+import { loadConfig } from './config';
+import { createDatabase } from './db';
 
-import * as mistral from './lib/mistral';
-import agentsRouter from './routes/agents';
-import notesRouter from './routes/notes';
-import reportsRouter from './routes/reports';
-import residentsRouter from './routes/residents';
-import uploadRouter from './routes/upload';
+const config = loadConfig();
+const database = createDatabase(config.databasePath);
+const app = createApp({ database, config });
 
-const app = express();
-const PORT = process.env.PORT || 4000;
-const STORAGE_PATH = process.env.STORAGE_PATH || './uploads';
-
-app.use(cors());
-app.use('/uploads', express.static(path.resolve(STORAGE_PATH)));
-
-app.get('/health', (req, res) => {
-  res.json({ ok: true, mistralConfigured: mistral.hasApiKey() });
-});
-
-app.use('/api/residents', residentsRouter);
-app.use('/api/upload', uploadRouter);
-app.use('/api/notes', notesRouter);
-app.use('/api/report', reportsRouter);
-app.use('/api/agent', agentsRouter);
-
-app.listen(PORT, () => {
-  console.log(`Server listening on http://localhost:${PORT}`);
+const server = app.listen(config.port, () => {
+  console.log(`Care Circle server listening on http://localhost:${config.port}`);
   console.log(
-    mistral.hasApiKey()
-      ? 'MISTRAL_API_KEY detected - live Mistral calls enabled.'
-      : 'No MISTRAL_API_KEY set - running in mock mode (see server/.env.example).'
+    config.mistralApiKey
+      ? 'Mistral API key detected; live calls can be enabled by the relevant workflow.'
+      : 'No Mistral API key detected; only fixture-backed workflows are available.'
   );
 });
+
+function shutdown(): void {
+  server.close(() => {
+    database.close();
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

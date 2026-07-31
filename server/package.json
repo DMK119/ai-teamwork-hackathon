@@ -1,5 +1,5 @@
 {
-  "name": "aged-care-case-conference-server",
+  "name": "care-circle-translator-server",
   "version": "0.1.0",
   "private": true,
   "type": "commonjs",
@@ -10,7 +10,11 @@
     "start": "tsx src/index.ts",
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run src/__tests__/contracts.test.ts",
+    "test:integration": "vitest run src/__tests__/foundation.integration.test.ts",
+    "demo:reset": "tsx src/scripts/resetDemo.ts"
   },
   "dependencies": {
     "axios": "^1.7.7",
@@ -21,7 +25,8 @@
     "mammoth": "^1.8.0",
     "multer": "^2.0.0",
     "pdf-parse": "^1.1.1",
-    "uuid": "^11.0.3"
+    "uuid": "^11.0.3",
+    "zod": "^4.0.17"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
@@ -29,7 +34,10 @@
     "@types/multer": "^2.0.0",
     "@types/node": "^24.0.0",
     "@types/pdf-parse": "^1.1.5",
+    "@types/supertest": "^6.0.3",
     "tsx": "^4.20.3",
-    "typescript": "^5.8.3"
+    "typescript": "^5.8.3",
+    "supertest": "^7.1.4",
+    "vitest": "^3.2.4"
   }
 }
