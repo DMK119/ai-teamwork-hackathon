@@ -11,6 +11,15 @@ export const DisciplineSchema = z.enum([
   'coordinator',
 ]);
 export const LanguageSchema = z.enum(['en', 'zh-CN']);
+export const CaptureKindSchema = z.enum(['photo', 'document', 'voice', 'typed']);
+export const CaptureContextSchema = z.enum([
+  'handwritten_note',
+  'medication_chart',
+  'whiteboard',
+  'care_document',
+  'voice_memo',
+  'typed_observation',
+]);
 export const DocumentTypeSchema = z.enum([
   'after_visit_summary',
   'discharge_summary',
@@ -64,6 +73,19 @@ export const ProvenanceSchema = z
     boundingBox: BoundingBoxSchema.nullable(),
   })
   .strict();
+
+export const TranscriptSegmentSchema = z
+  .object({
+    id: z.string().min(1),
+    startSeconds: z.number().nonnegative(),
+    endSeconds: z.number().positive(),
+    text: z.string(),
+    confidence: z.number().min(0).max(1).nullable(),
+  })
+  .strict()
+  .refine((segment) => segment.endSeconds >= segment.startSeconds, {
+    message: 'Transcript segment end must not precede its start.',
+  });
 
 export const UncertainSpanSchema = z
   .object({
@@ -143,13 +165,39 @@ export const DocumentMetadataSchema = z
 
 export const IngestDocumentFieldsSchema = DocumentMetadataSchema.extend({
   residentId: z.string().min(1),
-}).strict();
+  captureKind: CaptureKindSchema,
+  captureContext: CaptureContextSchema,
+  mediaDurationSeconds: z.coerce.number().positive().nullable(),
+  typedText: z.string().trim().min(1).max(5_000).nullable(),
+})
+  .strict()
+  .superRefine((fields, context) => {
+    const validContext =
+      (fields.captureKind === 'photo' &&
+        ['handwritten_note', 'medication_chart', 'whiteboard'].includes(
+          fields.captureContext
+        )) ||
+      (fields.captureKind === 'document' && fields.captureContext === 'care_document') ||
+      (fields.captureKind === 'voice' && fields.captureContext === 'voice_memo') ||
+      (fields.captureKind === 'typed' && fields.captureContext === 'typed_observation');
+    if (!validContext) {
+      context.addIssue({
+        code: 'custom',
+        path: ['captureContext'],
+        message: 'Capture context does not match capture kind.',
+      });
+    }
+  });
 
 export const DocumentDraftSchema = DocumentMetadataSchema.extend({
   id: z.string().min(1),
   residentId: z.string().min(1),
   createdByActorId: z.string().min(1),
   discipline: DisciplineSchema.nullable(),
+  captureKind: CaptureKindSchema,
+  captureContext: CaptureContextSchema,
+  mediaDurationSeconds: z.number().positive().nullable(),
+  transcriptSegments: z.array(TranscriptSegmentSchema),
   processingStatus: DraftProcessingStatusSchema,
   originalFilename: z.string().min(1),
   mimeType: z.string().min(1),
@@ -174,6 +222,7 @@ export const ResolvedUncertaintySchema = z
 
 export const ConfirmDraftRequestSchema = z
   .object({
+    correctedRawText: z.string().trim().min(1).max(50_000),
     metadata: DocumentMetadataSchema,
     claims: ClaimSetSchema,
     resolvedUncertainties: z.array(ResolvedUncertaintySchema),
@@ -186,6 +235,10 @@ export const ConfirmedDocumentSchema = DocumentMetadataSchema.extend({
   createdByActorId: z.string().min(1),
   confirmedByActorId: z.string().min(1),
   discipline: DisciplineSchema.nullable(),
+  captureKind: CaptureKindSchema,
+  captureContext: CaptureContextSchema,
+  mediaDurationSeconds: z.number().positive().nullable(),
+  transcriptSegments: z.array(TranscriptSegmentSchema),
   originalFilename: z.string().min(1),
   mimeType: z.string().min(1),
   sourceFileUrl: z.string().min(1),
@@ -419,9 +472,12 @@ export type CareMode = z.infer<typeof CareModeSchema>;
 export type ActorType = z.infer<typeof ActorTypeSchema>;
 export type Discipline = z.infer<typeof DisciplineSchema>;
 export type Language = z.infer<typeof LanguageSchema>;
+export type CaptureKind = z.infer<typeof CaptureKindSchema>;
+export type CaptureContext = z.infer<typeof CaptureContextSchema>;
 export type DocumentType = z.infer<typeof DocumentTypeSchema>;
 export type Confidence = z.infer<typeof ConfidenceSchema>;
 export type Provenance = z.infer<typeof ProvenanceSchema>;
+export type TranscriptSegment = z.infer<typeof TranscriptSegmentSchema>;
 export type UncertainSpan = z.infer<typeof UncertainSpanSchema>;
 export type MedicationClaim = z.infer<typeof MedicationClaimSchema>;
 export type CareInstructionClaim = z.infer<typeof CareInstructionClaimSchema>;

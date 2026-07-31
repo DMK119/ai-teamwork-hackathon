@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS schema_metadata (
@@ -53,6 +53,17 @@ export const SCHEMA_STATEMENTS = [
       'pharmacy',
       'coordinator'
     )),
+    capture_kind TEXT NOT NULL CHECK (capture_kind IN ('photo', 'document', 'voice', 'typed')),
+    capture_context TEXT NOT NULL CHECK (capture_context IN (
+      'handwritten_note',
+      'medication_chart',
+      'whiteboard',
+      'care_document',
+      'voice_memo',
+      'typed_observation'
+    )),
+    media_duration_seconds REAL CHECK (media_duration_seconds IS NULL OR media_duration_seconds > 0),
+    transcript_segments_json TEXT NOT NULL DEFAULT '[]',
     processing_status TEXT NOT NULL CHECK (processing_status IN ('processing', 'ready', 'error')),
     document_type TEXT NOT NULL CHECK (document_type IN (
       'after_visit_summary',
@@ -92,6 +103,17 @@ export const SCHEMA_STATEMENTS = [
       'pharmacy',
       'coordinator'
     )),
+    capture_kind TEXT NOT NULL CHECK (capture_kind IN ('photo', 'document', 'voice', 'typed')),
+    capture_context TEXT NOT NULL CHECK (capture_context IN (
+      'handwritten_note',
+      'medication_chart',
+      'whiteboard',
+      'care_document',
+      'voice_memo',
+      'typed_observation'
+    )),
+    media_duration_seconds REAL CHECK (media_duration_seconds IS NULL OR media_duration_seconds > 0),
+    transcript_segments_json TEXT NOT NULL DEFAULT '[]',
     document_type TEXT NOT NULL CHECK (document_type IN (
       'after_visit_summary',
       'discharge_summary',

@@ -12,16 +12,37 @@ import {
 import { apiErrorMessage, ingestDocument } from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
-import type { DocumentMetadata, DocumentType } from '../types';
+import type {
+  CaptureContext,
+  CaptureKind,
+  DocumentMetadata,
+  DocumentType,
+} from '../types';
+
+const CAPTURE_OPTIONS: Array<{
+  kind: CaptureKind;
+  label: string;
+  description: string;
+}> = [
+  { kind: 'photo', label: 'Take or add photo', description: 'Handwriting, chart, or whiteboard' },
+  { kind: 'voice', label: 'Voice memo', description: 'A short update, up to 60 seconds' },
+  { kind: 'typed', label: 'Type a note', description: 'A quick observation in your own words' },
+  { kind: 'document', label: 'Add a file', description: 'PDF or DOCX care document' },
+];
+
+const PHOTO_CONTEXTS: Array<{ value: CaptureContext; label: string }> = [
+  { value: 'handwritten_note', label: 'Handwritten note' },
+  { value: 'medication_chart', label: 'Medication chart' },
+  { value: 'whiteboard', label: 'Whiteboard' },
+];
 
 const DOCUMENT_TYPES: Array<{ value: DocumentType; label: string }> = [
   { value: 'after_visit_summary', label: 'After-visit summary' },
   { value: 'discharge_summary', label: 'Discharge summary' },
   { value: 'prescription_label', label: 'Prescription label' },
-  { value: 'pill_bottle_label', label: 'Pill bottle label' },
   { value: 'laboratory_result', label: 'Laboratory result' },
   { value: 'referral_follow_up', label: 'Referral or follow-up' },
-  { value: 'other', label: 'Other care document' },
+  { value: 'other', label: 'Other care record' },
 ];
 
 const nativeControlStyle: React.CSSProperties = {
@@ -35,8 +56,11 @@ const nativeControlStyle: React.CSSProperties = {
   padding: '10px 12px',
 };
 
-function optional(value: string): string | null {
-  return value.trim() || null;
+function defaultContext(kind: CaptureKind): CaptureContext {
+  if (kind === 'photo') return 'handwritten_note';
+  if (kind === 'voice') return 'voice_memo';
+  if (kind === 'typed') return 'typed_observation';
+  return 'care_document';
 }
 
 export default function UploadDocumentScreen({
@@ -50,41 +74,72 @@ export default function UploadDocumentScreen({
   onCancel: () => void;
   onDraftReady: (draftId: string) => void;
 }) {
-  const [documentType, setDocumentType] = useState<DocumentType>('after_visit_summary');
+  const [captureKind, setCaptureKind] = useState<CaptureKind>('photo');
+  const [captureContext, setCaptureContext] =
+    useState<CaptureContext>('handwritten_note');
+  const [documentType, setDocumentType] = useState<DocumentType>('other');
   const [provider, setProvider] = useState('');
-  const [specialty, setSpecialty] = useState('');
   const [documentDate, setDocumentDate] = useState('');
+  const [typedText, setTypedText] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const upload = async () => {
-    if (!file) {
-      setError('Choose a source document before continuing.');
+  const chooseKind = (kind: CaptureKind) => {
+    setCaptureKind(kind);
+    setCaptureContext(defaultContext(kind));
+    setFile(null);
+    setError(null);
+    if (kind !== 'document') setDocumentType('other');
+  };
+
+  const submit = async () => {
+    if (captureKind !== 'typed' && !file) {
+      setError('Choose a source before continuing.');
       return;
     }
-    setSubmitting(true);
-    setError(null);
+    if (captureKind === 'typed' && !typedText.trim()) {
+      setError('Type an observation before continuing.');
+      return;
+    }
     const metadata: DocumentMetadata = {
       documentType,
-      providerAsWritten: optional(provider),
-      specialtyAsWritten: optional(specialty),
-      documentDateAsWritten: optional(documentDate),
+      providerAsWritten: provider.trim() || null,
+      specialtyAsWritten: null,
+      documentDateAsWritten: documentDate.trim() || null,
     };
+    setSubmitting(true);
+    setError(null);
     try {
-      const draft = await ingestDocument({ residentId, actorId, metadata, file });
+      const draft = await ingestDocument({
+        residentId,
+        actorId,
+        captureKind,
+        captureContext,
+        mediaDurationSeconds: captureKind === 'voice' ? 30 : null,
+        typedText: captureKind === 'typed' ? typedText.trim() : null,
+        metadata,
+        file,
+      });
       onDraftReady(draft.id);
-    } catch (uploadError) {
+    } catch (submitError) {
       setError(
         apiErrorMessage(
-          uploadError,
-          'The document could not be processed. The local server may be unavailable.'
+          submitError,
+          'The capture could not be processed. Check that the local server is running.'
         )
       );
     } finally {
       setSubmitting(false);
     }
   };
+
+  const fileAccept =
+    captureKind === 'photo'
+      ? '.jpg,.jpeg,.png,image/jpeg,image/png'
+      : captureKind === 'voice'
+        ? '.wav,.mp3,.m4a,.webm,audio/wav,audio/mpeg,audio/mp4,audio/webm'
+        : '.pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
   return (
     <View style={styles.page}>
@@ -95,61 +150,139 @@ export default function UploadDocumentScreen({
             <Text style={styles.backText}>← Back to resident</Text>
           </Pressable>
 
-          <Text style={styles.eyebrow}>ADD A SOURCE</Text>
+          <Text style={styles.eyebrow}>IN-THE-MOMENT CAPTURE</Text>
           <Text accessibilityRole="header" style={typography.title}>
-            Upload a care document
+            Capture an observation
           </Text>
           <Text style={styles.intro}>
-            Use synthetic information only. Nothing joins the resident record until you review and confirm every
-            extracted field.
+            Add what you saw or heard while it is fresh. Nothing enters the resident’s case file
+            until a person reviews and confirms it.
           </Text>
 
+          <View style={styles.optionGrid}>
+            {CAPTURE_OPTIONS.map((option) => {
+              const selected = captureKind === option.kind;
+              return (
+                <Pressable
+                  key={option.kind}
+                  aria-checked={selected}
+                  accessibilityRole="radio"
+                  onPress={() => chooseKind(option.kind)}
+                  style={[styles.optionCard, selected && styles.optionCardSelected]}
+                  testID={`capture-kind-${option.kind}`}
+                >
+                  <Text style={styles.optionTitle}>{option.label}</Text>
+                  <Text style={styles.optionDescription}>{option.description}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
           <View style={styles.card}>
-            <Text style={styles.step}>1 · DOCUMENT DETAILS</Text>
-            <Text style={styles.label}>Document type</Text>
-            <select
-              aria-label="Document type"
-              data-testid="document-type"
-              onChange={(event) => setDocumentType(event.currentTarget.value as DocumentType)}
-              style={nativeControlStyle}
-              value={documentType}
-            >
-              {DOCUMENT_TYPES.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            {captureKind === 'photo' ? (
+              <>
+                <Text style={styles.label}>What is in the photo?</Text>
+                <View style={styles.contextRow}>
+                  {PHOTO_CONTEXTS.map((option) => (
+                    <Pressable
+                      key={option.value}
+                      accessibilityRole="radio"
+                      aria-checked={captureContext === option.value}
+                      onPress={() => setCaptureContext(option.value)}
+                      style={[
+                        styles.contextButton,
+                        captureContext === option.value && styles.contextButtonSelected,
+                      ]}
+                      testID={`capture-context-${option.value}`}
+                    >
+                      <Text style={styles.contextText}>{option.label}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </>
+            ) : null}
+
+            {captureKind === 'document' ? (
+              <>
+                <Text style={styles.label}>Document type</Text>
+                <select
+                  aria-label="Document type"
+                  data-testid="document-type"
+                  onChange={(event) =>
+                    setDocumentType(event.currentTarget.value as DocumentType)
+                  }
+                  style={nativeControlStyle}
+                  value={documentType}
+                >
+                  {DOCUMENT_TYPES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </>
+            ) : null}
+
+            {captureKind === 'typed' ? (
+              <>
+                <Text style={styles.label}>Observation</Text>
+                <TextInput
+                  accessibilityLabel="Typed observation"
+                  multiline
+                  onChangeText={setTypedText}
+                  placeholder="For example: Walked to lunch with usual frame. Mentioned left knee soreness."
+                  placeholderTextColor={colors.muted}
+                  style={styles.textArea}
+                  testID="typed-observation"
+                  value={typedText}
+                />
+              </>
+            ) : (
+              <>
+                <Text style={styles.label}>
+                  {captureKind === 'voice'
+                    ? 'Audio file · up to 60 seconds and 10 MB'
+                    : captureKind === 'photo'
+                      ? 'Camera or photo library'
+                      : 'PDF or DOCX · up to 25 MB'}
+                </Text>
+                <input
+                  accept={fileAccept}
+                  aria-label="Choose capture source"
+                  capture={
+                    captureKind === 'photo'
+                      ? 'environment'
+                      : captureKind === 'voice'
+                        ? 'user'
+                        : undefined
+                  }
+                  data-testid="capture-file"
+                  onChange={(event) => setFile(event.currentTarget.files?.[0] ?? null)}
+                  style={nativeControlStyle}
+                  type="file"
+                />
+                {file ? <Text style={styles.fileName}>{file.name}</Text> : null}
+              </>
+            )}
 
             <View style={styles.fieldGrid}>
               <View style={styles.field}>
-                <Text style={styles.label}>Provider or clinic</Text>
+                <Text style={styles.label}>Service or provider (optional)</Text>
                 <TextInput
-                  accessibilityLabel="Provider or clinic"
+                  accessibilityLabel="Service or provider"
                   onChangeText={setProvider}
-                  placeholder="For example, Demo Pharmacy"
+                  placeholder="For example, Banksia facility"
                   placeholderTextColor={colors.muted}
                   style={styles.input}
                   value={provider}
                 />
               </View>
               <View style={styles.field}>
-                <Text style={styles.label}>Specialty</Text>
+                <Text style={styles.label}>Date as written (optional)</Text>
                 <TextInput
-                  accessibilityLabel="Specialty"
-                  onChangeText={setSpecialty}
-                  placeholder="For example, cardiology"
-                  placeholderTextColor={colors.muted}
-                  style={styles.input}
-                  value={specialty}
-                />
-              </View>
-              <View style={styles.field}>
-                <Text style={styles.label}>Document date as written</Text>
-                <TextInput
-                  accessibilityLabel="Document date as written"
+                  accessibilityLabel="Date as written"
                   onChangeText={setDocumentDate}
-                  placeholder="For example, 1 July 2026"
+                  placeholder="For example, 31 July 2026"
                   placeholderTextColor={colors.muted}
                   style={styles.input}
                   value={documentDate}
@@ -158,52 +291,35 @@ export default function UploadDocumentScreen({
             </View>
           </View>
 
-          <View style={styles.card}>
-            <Text style={styles.step}>2 · SOURCE FILE</Text>
-            <Text style={styles.label}>JPEG, PNG, PDF, or DOCX · maximum 25 MB</Text>
-            <input
-              accept=".jpg,.jpeg,.png,.pdf,.docx,image/jpeg,image/png,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-              aria-label="Choose source document"
-              data-testid="source-file"
-              onChange={(event) => setFile(event.currentTarget.files?.[0] ?? null)}
-              style={nativeControlStyle}
-              type="file"
-            />
-            {file ? (
-              <View style={styles.fileSummary}>
-                <Text style={styles.fileName}>{file.name}</Text>
-                <Text style={styles.fileSize}>{Math.max(1, Math.round(file.size / 1024))} KB selected</Text>
-              </View>
-            ) : null}
-            <Text style={styles.boundary}>
-              The app reads visible wording only. It never identifies a medicine from a pill’s colour,
-              shape, or container appearance.
-            </Text>
-          </View>
-
           {error ? (
-            <View accessibilityLiveRegion="polite" style={styles.errorBox}>
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
+            <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+              {error}
+            </Text>
           ) : null}
 
           <View style={styles.actions}>
+            <Pressable
+              accessibilityRole="button"
+              disabled={submitting}
+              onPress={submit}
+              style={styles.primaryButton}
+              testID="process-capture"
+            >
+              {submitting ? (
+                <ActivityIndicator color={colors.primaryText} />
+              ) : (
+                <Text style={styles.primaryText}>Process and review</Text>
+              )}
+            </Pressable>
             <Pressable accessibilityRole="button" onPress={onCancel} style={styles.secondaryButton}>
               <Text style={styles.secondaryText}>Cancel</Text>
             </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ disabled: submitting }}
-              disabled={submitting}
-              onPress={upload}
-              style={[styles.primaryButton, submitting && styles.buttonDisabled]}
-            >
-              {submitting ? <ActivityIndicator color={colors.primaryText} /> : null}
-              <Text style={styles.primaryText}>
-                {submitting ? 'Reading source…' : 'Upload and review'}
-              </Text>
-            </Pressable>
           </View>
+
+          <Text style={styles.boundary}>
+            Photos are read for visible wording only. The app never identifies a medicine from a
+            pill’s appearance. Voice and unclear handwriting must be checked against the source.
+          </Text>
         </View>
       </ScrollView>
     </View>
@@ -213,7 +329,7 @@ export default function UploadDocumentScreen({
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   scrollBody: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg },
-  content: { ...contentWidth },
+  content: { ...contentWidth, maxWidth: 920 },
   backButton: {
     ...touchTarget,
     alignSelf: 'flex-start',
@@ -221,7 +337,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     marginBottom: spacing.lg,
   },
-  backText: { color: colors.primary, fontSize: 17, lineHeight: 24, fontWeight: '700' },
+  backText: { color: colors.primary, fontSize: 17, fontWeight: '800' },
   eyebrow: {
     color: colors.primary,
     fontSize: 14,
@@ -230,7 +346,26 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     marginBottom: spacing.xs,
   },
-  intro: { ...typography.body, color: colors.muted, maxWidth: 760, marginTop: spacing.sm },
+  intro: { ...typography.body, color: colors.muted, marginTop: spacing.sm, maxWidth: 760 },
+  optionGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    marginTop: spacing.xl,
+  },
+  optionCard: {
+    ...touchTarget,
+    flexGrow: 1,
+    flexBasis: 190,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    borderRadius: 14,
+    padding: spacing.md,
+  },
+  optionCardSelected: { borderColor: colors.primary, backgroundColor: colors.surfaceMuted },
+  optionTitle: { ...typography.subtitle, color: colors.text },
+  optionDescription: { ...typography.caption, color: colors.muted, marginTop: spacing.xs },
   card: {
     backgroundColor: colors.surface,
     borderWidth: 1,
@@ -240,72 +375,69 @@ const styles = StyleSheet.create({
     marginTop: spacing.lg,
     gap: spacing.sm,
   },
-  step: {
-    color: colors.primary,
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '800',
-    letterSpacing: 0.8,
-    marginBottom: spacing.sm,
+  contextRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  contextButton: {
+    ...touchTarget,
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderRadius: 10,
+    paddingHorizontal: spacing.md,
+  },
+  contextButtonSelected: { borderColor: colors.primary, backgroundColor: colors.surfaceMuted },
+  contextText: { color: colors.text, fontSize: 16, fontWeight: '700' },
+  label: { ...typography.caption, color: colors.text, fontWeight: '800', marginTop: spacing.sm },
+  textArea: {
+    ...typography.body,
+    minHeight: 150,
+    textAlignVertical: 'top',
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderRadius: 10,
+    backgroundColor: colors.background,
+    padding: spacing.md,
   },
   fieldGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.md, marginTop: spacing.sm },
-  field: { flexGrow: 1, minWidth: 230 },
-  label: { ...typography.body, fontWeight: '700', marginBottom: spacing.xs },
+  field: { flexGrow: 1, flexBasis: 260 },
   input: {
+    ...typography.body,
     minHeight: 52,
     borderWidth: 2,
     borderColor: colors.border,
     borderRadius: 10,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    fontSize: 18,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    backgroundColor: colors.background,
+    paddingHorizontal: spacing.md,
+    marginTop: spacing.xs,
   },
-  fileSummary: {
-    backgroundColor: colors.surfaceMuted,
+  fileName: { ...typography.body, color: colors.primary, fontWeight: '700' },
+  errorText: {
+    ...typography.body,
+    color: colors.warningText,
+    backgroundColor: colors.warningBackground,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
     borderRadius: 12,
     padding: spacing.md,
-    marginTop: spacing.sm,
+    marginTop: spacing.md,
   },
-  fileName: { ...typography.body, fontWeight: '700' },
-  fileSize: { ...typography.caption, marginTop: spacing.xs },
-  boundary: { ...typography.body, color: colors.muted, marginTop: spacing.md },
-  errorBox: {
-    backgroundColor: colors.warningBackground,
-    borderWidth: 2,
-    borderColor: colors.warningBorder,
-    borderRadius: 14,
-    padding: spacing.md,
-    marginTop: spacing.lg,
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm, marginTop: spacing.lg },
+  primaryButton: {
+    ...touchTarget,
+    justifyContent: 'center',
+    alignItems: 'center',
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    paddingHorizontal: spacing.lg,
   },
-  errorText: { ...typography.body, color: colors.warningText, fontWeight: '700' },
-  actions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    gap: spacing.md,
-    marginTop: spacing.lg,
-  },
+  primaryText: { color: colors.primaryText, fontSize: 18, fontWeight: '800' },
   secondaryButton: {
     ...touchTarget,
     justifyContent: 'center',
-    paddingHorizontal: spacing.lg,
     borderWidth: 2,
-    borderColor: colors.primary,
+    borderColor: colors.border,
     borderRadius: 12,
-  },
-  secondaryText: { color: colors.primary, fontSize: 18, fontWeight: '700' },
-  primaryButton: {
-    ...touchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    borderRadius: 12,
-    backgroundColor: colors.primary,
   },
-  buttonDisabled: { opacity: 0.62 },
-  primaryText: { color: colors.primaryText, fontSize: 18, fontWeight: '800' },
+  secondaryText: { color: colors.primary, fontSize: 18, fontWeight: '800' },
+  boundary: { ...typography.caption, color: colors.muted, marginTop: spacing.lg },
 });

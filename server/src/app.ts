@@ -64,6 +64,10 @@ export function createApp({
     )
   );
   app.use(
+    '/api/captures',
+    createDocumentsRouter(database, config, now, translationGenerator)
+  );
+  app.use(
     '/api/documents',
     createDocumentsRouter(database, config, now, translationGenerator)
   );

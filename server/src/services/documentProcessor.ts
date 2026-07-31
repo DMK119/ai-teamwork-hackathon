@@ -1,13 +1,17 @@
 import axios, { type AxiosInstance } from 'axios';
+import FormData from 'form-data';
 import { z } from 'zod';
 
 import type { AppConfig } from '../config';
 import {
   ClaimSetSchema,
+  type CaptureContext,
+  type CaptureKind,
   type ClaimSet,
   type Confidence,
   type DocumentType,
   type Provenance,
+  type TranscriptSegment,
   type UncertainSpan,
   UncertainSpanSchema,
 } from '../contracts';
@@ -20,6 +24,7 @@ interface ProcessedDocument {
   provenance: Provenance[];
   uncertainSpans: UncertainSpan[];
   claims: ClaimSet;
+  transcriptSegments: TranscriptSegment[];
 }
 
 interface OcrBlock {
@@ -59,6 +64,24 @@ const StructuredExtractionSchema = z
     uncertainSpans: z.array(UncertainSpanSchema),
   })
   .strict();
+
+const AudioTranscriptionSchema = z
+  .object({
+    text: z.string(),
+    segments: z
+      .array(
+        z
+          .object({
+            start: z.number().nonnegative(),
+            end: z.number().positive(),
+            text: z.string(),
+            confidence: z.number().min(0).max(1).nullable().optional(),
+          })
+          .passthrough()
+      )
+      .optional(),
+  })
+  .passthrough();
 
 export class DocumentProcessingError extends Error {
   constructor(message: string) {
@@ -163,18 +186,20 @@ async function runOcr({
   return OcrResponseSchema.parse(response.data);
 }
 
-async function addVisibleLabelContext({
+async function addVisibleContext({
   client,
   config,
   buffer,
   mimeType,
   rawText,
+  captureContext,
 }: {
   client: AxiosInstance;
   config: AppConfig;
   buffer: Buffer;
   mimeType: string;
   rawText: string;
+  captureContext: CaptureContext;
 }): Promise<string> {
   const response = await client.post('/v1/chat/completions', {
     model: config.models.vision,
@@ -182,14 +207,14 @@ async function addVisibleLabelContext({
       {
         role: 'system',
         content:
-          'Transcribe only wording visibly printed on this medicine label. Never identify a medicine from pill colour, shape, container appearance, or other visual similarity. Mark unclear characters with a question mark.',
+          'Read only wording visibly present in this photographed aged-care note, whiteboard, chart, or label. Preserve the wording. Never infer a medicine from pill colour, shape, container appearance, or other visual similarity. Mark unclear characters with a question mark. Do not add clinical interpretation.',
       },
       {
         role: 'user',
         content: [
           {
             type: 'text',
-            text: `OCR text for comparison:\n${rawText}\n\nReturn only additional or corrected visible label wording.`,
+            text: `Capture context: ${captureContext}\nOCR text for comparison:\n${rawText}\n\nReturn only additional or corrected visible wording.`,
           },
           {
             type: 'image_url',
@@ -211,7 +236,60 @@ async function addVisibleLabelContext({
     .passthrough()
     .parse(response.data).choices[0]?.message.content;
 
-  return content ? `${rawText}\n\nVisible label cross-check:\n${content}` : rawText;
+  return content ? `${rawText}\n\nVisible context cross-check:\n${content}` : rawText;
+}
+
+async function transcribeVoice({
+  client,
+  config,
+  buffer,
+  mimeType,
+  filename,
+}: {
+  client: AxiosInstance;
+  config: AppConfig;
+  buffer: Buffer;
+  mimeType: string;
+  filename: string;
+}): Promise<{
+  rawText: string;
+  transcriptSegments: TranscriptSegment[];
+  provenance: Provenance[];
+  averageConfidence: number | null;
+}> {
+  const form = new FormData();
+  form.append('model', config.models.audio);
+  form.append('file', buffer, { filename, contentType: mimeType });
+  form.append('timestamp_granularities[]', 'segment');
+  const response = await client.post('/v1/audio/transcriptions', form, {
+    headers: form.getHeaders(),
+  });
+  const parsed = AudioTranscriptionSchema.parse(response.data);
+  const transcriptSegments = (parsed.segments ?? [
+    { start: 0, end: 1, text: parsed.text, confidence: null },
+  ]).map((segment, index) => ({
+    id: `transcript-segment-${index + 1}`,
+    startSeconds: segment.start,
+    endSeconds: segment.end,
+    text: segment.text,
+    confidence: segment.confidence ?? null,
+  }));
+  const scores = transcriptSegments
+    .map((segment) => segment.confidence)
+    .filter((score): score is number => score !== null);
+  return {
+    rawText: parsed.text,
+    transcriptSegments,
+    provenance: transcriptSegments.map((segment) => ({
+      page: null,
+      blockId: segment.id,
+      text: segment.text,
+      confidence: segment.confidence,
+      boundingBox: null,
+    })),
+    averageConfidence:
+      scores.length > 0 ? scores.reduce((sum, score) => sum + score, 0) / scores.length : null,
+  };
 }
 
 async function structureClaims({
@@ -359,16 +437,46 @@ export async function processDocument({
   mimeType,
   documentType,
   draftId,
+  captureKind = 'document',
+  captureContext = 'care_document',
+  originalFilename = 'source',
+  typedText = null,
 }: {
   config: AppConfig;
   buffer: Buffer;
   mimeType: string;
   documentType: DocumentType;
   draftId: string;
+  captureKind?: CaptureKind;
+  captureContext?: CaptureContext;
+  originalFilename?: string;
+  typedText?: string | null;
 }): Promise<ProcessedDocument> {
+  if (captureKind === 'typed') {
+    if (!typedText?.trim()) {
+      throw new DocumentProcessingError('A typed observation is required.');
+    }
+    return {
+      rawText: typedText.trim(),
+      extractionConfidence: 'high',
+      provenance: [
+        {
+          page: null,
+          blockId: 'typed-observation-1',
+          text: typedText.trim(),
+          confidence: 1,
+          boundingBox: null,
+        },
+      ],
+      uncertainSpans: [],
+      claims: { medications: [], instructions: [], labResults: [] },
+      transcriptSegments: [],
+    };
+  }
+
   if (config.fixtureMode) {
     const fixture = findFixtureDocument(buffer, draftId);
-    if (fixture) return fixture;
+    if (fixture) return { ...fixture, transcriptSegments: fixture.transcriptSegments ?? [] };
     throw new DocumentProcessingError(
       'This file is not one of the approved synthetic fixtures. Retry with live processing enabled.'
     );
@@ -383,8 +491,21 @@ export async function processDocument({
     let rawText = '';
     let provenance: Provenance[] = [];
     let averageConfidence: number | null = null;
+    let transcriptSegments: TranscriptSegment[] = [];
 
-    if (mimeType === 'application/pdf') {
+    if (captureKind === 'voice') {
+      const transcription = await transcribeVoice({
+        client,
+        config,
+        buffer,
+        mimeType,
+        filename: originalFilename,
+      });
+      rawText = transcription.rawText;
+      provenance = transcription.provenance;
+      transcriptSegments = transcription.transcriptSegments;
+      averageConfidence = transcription.averageConfidence;
+    } else if (mimeType === 'application/pdf') {
       rawText = await extractPdfText(buffer);
     } else if (
       mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -392,7 +513,7 @@ export async function processDocument({
       rawText = await extractDocxText(buffer);
     }
 
-    if (rawText.trim().length < 40) {
+    if (captureKind !== 'voice' && rawText.trim().length < 40) {
       const ocr = await runOcr({ client, config, buffer, mimeType });
       rawText = ocr.pages.map((page) => page.markdown).join('\n\n').trim();
       const mapped = mapOcrProvenance(ocr.pages);
@@ -412,11 +533,21 @@ export async function processDocument({
     }
 
     if (
-      documentType === 'pill_bottle_label' &&
+      captureKind === 'photo' &&
       mimeType.startsWith('image/') &&
-      (averageConfidence === null || averageConfidence < 0.9 || rawText.length < 120)
+      (captureContext !== 'handwritten_note' ||
+        averageConfidence === null ||
+        averageConfidence < 0.9 ||
+        rawText.length < 120)
     ) {
-      rawText = await addVisibleLabelContext({ client, config, buffer, mimeType, rawText });
+      rawText = await addVisibleContext({
+        client,
+        config,
+        buffer,
+        mimeType,
+        rawText,
+        captureContext,
+      });
     }
 
     const structured = await structureClaims({
@@ -432,6 +563,7 @@ export async function processDocument({
       rawText,
       provenance,
       extractionConfidence: confidenceLabel(averageConfidence),
+      transcriptSegments,
       ...structured,
     };
   } catch (error) {

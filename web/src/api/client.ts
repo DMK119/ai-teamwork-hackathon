@@ -3,6 +3,8 @@ import axios from 'axios';
 import type {
   ActorsResponse,
   ApiErrorResponse,
+  CaptureContext,
+  CaptureKind,
   ClaimSet,
   ConfirmedDocument,
   DemoActor,
@@ -67,7 +69,7 @@ export async function fetchDocument(
   actorId: string
 ): Promise<ConfirmedDocument> {
   const { data } = await api.get<DocumentResponse>(
-    `/api/documents/${documentId}`,
+    `/api/captures/${documentId}`,
     actorConfig(actorId)
   );
   return data.document;
@@ -79,7 +81,7 @@ export async function translateDocument(
   actorId: string
 ): Promise<TranslationRecord> {
   const { data } = await api.post<TranslationResponse>(
-    `/api/documents/${documentId}/translate`,
+    `/api/captures/${documentId}/translate`,
     { language },
     actorConfig(actorId)
   );
@@ -89,23 +91,37 @@ export async function translateDocument(
 export async function ingestDocument({
   residentId,
   actorId,
+  captureKind,
+  captureContext,
+  mediaDurationSeconds,
+  typedText,
   metadata,
   file,
 }: {
   residentId: string;
   actorId: string;
+  captureKind: CaptureKind;
+  captureContext: CaptureContext;
+  mediaDurationSeconds: number | null;
+  typedText: string | null;
   metadata: DocumentMetadata;
-  file: File;
+  file: File | null;
 }): Promise<DocumentDraft> {
   const form = new FormData();
   form.append('residentId', residentId);
+  form.append('captureKind', captureKind);
+  form.append('captureContext', captureContext);
+  if (mediaDurationSeconds !== null) {
+    form.append('mediaDurationSeconds', String(mediaDurationSeconds));
+  }
+  if (typedText !== null) form.append('typedText', typedText);
   form.append('documentType', metadata.documentType);
   form.append('providerAsWritten', metadata.providerAsWritten ?? '');
   form.append('specialtyAsWritten', metadata.specialtyAsWritten ?? '');
   form.append('documentDateAsWritten', metadata.documentDateAsWritten ?? '');
-  form.append('file', file, file.name);
+  if (file) form.append('file', file, file.name);
   const { data } = await api.post<DraftResponse>(
-    '/api/documents/ingest',
+    '/api/captures/ingest',
     form,
     actorConfig(actorId)
   );
@@ -114,32 +130,34 @@ export async function ingestDocument({
 
 export async function fetchDraft(draftId: string, actorId: string): Promise<DocumentDraft> {
   const { data } = await api.get<DraftResponse>(
-    `/api/documents/drafts/${draftId}`,
+    `/api/captures/drafts/${draftId}`,
     actorConfig(actorId)
   );
   return data.draft;
 }
 
 export async function deleteDraft(draftId: string, actorId: string): Promise<void> {
-  await api.delete(`/api/documents/drafts/${draftId}`, actorConfig(actorId));
+  await api.delete(`/api/captures/drafts/${draftId}`, actorConfig(actorId));
 }
 
 export async function confirmDraft({
   draftId,
   actorId,
+  correctedRawText,
   metadata,
   claims,
   resolvedUncertainties,
 }: {
   draftId: string;
   actorId: string;
+  correctedRawText: string;
   metadata: DocumentMetadata;
   claims: ClaimSet;
   resolvedUncertainties: Array<{ fieldPath: string; correctedValue: string }>;
 }): Promise<ConfirmedDocument> {
   const { data } = await api.post<DocumentResponse>(
-    `/api/documents/drafts/${draftId}/confirm`,
-    { metadata, claims, resolvedUncertainties },
+    `/api/captures/drafts/${draftId}/confirm`,
+    { correctedRawText, metadata, claims, resolvedUncertainties },
     actorConfig(actorId)
   );
   return data.document;

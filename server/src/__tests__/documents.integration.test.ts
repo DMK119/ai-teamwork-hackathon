@@ -31,6 +31,7 @@ describe('document ingestion and confirmation', () => {
         ocr: 'mistral-ocr-latest',
         vision: 'mistral-small-latest',
         text: 'mistral-small-latest',
+        audio: 'voxtral-mini-latest',
         reconciliation: 'mistral-medium-latest',
       },
     };
@@ -172,11 +173,11 @@ describe('document ingestion and confirmation', () => {
       .expect(503);
 
     expect(response.body.error).toEqual({
-      code: 'DOCUMENT_PROCESSING_FAILED',
-      message: 'The source was saved as a draft, but extraction failed. It is safe to retry.',
+      code: 'CAPTURE_PROCESSING_FAILED',
+      message: 'The source was saved as a draft, but processing failed. It is safe to retry.',
       retryable: true,
     });
-    expect(response.headers.location).toMatch(/^\/api\/documents\/drafts\//);
+    expect(response.headers.location).toMatch(/^\/api\/captures\/drafts\//);
     const draftId = response.headers.location.split('/').at(-1);
     const draftResponse = await request(app())
       .get(response.headers.location)

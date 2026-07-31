@@ -36,6 +36,7 @@ describe('resident reconciliation API', () => {
         ocr: 'mistral-ocr-latest',
         vision: 'mistral-small-latest',
         text: 'mistral-small-latest',
+        audio: 'voxtral-mini-latest',
         reconciliation: 'mistral-medium-latest',
       },
     };
@@ -67,11 +68,13 @@ describe('resident reconciliation API', () => {
       .prepare(
         `INSERT INTO documents (
           id, resident_id, created_by_actor_id, confirmed_by_actor_id, discipline,
+          capture_kind, capture_context, media_duration_seconds, transcript_segments_json,
           document_type, provider_as_written, specialty_as_written,
           document_date_as_written, original_filename, mime_type, source_file_url,
           raw_text, extraction_confidence, provenance_json, revision,
           confirmed_at, created_at, updated_at
         ) VALUES (?, ?, 'specialist-rn-demo', 'specialist-rn-demo', 'registered_nurse',
+          'document', 'care_document', NULL, '[]',
           'after_visit_summary', ?, 'Synthetic specialty', ?, ?, 'application/pdf',
           ?, 'Synthetic confirmed source', 'high', '[]', 1, ?, ?, ?)`
       )

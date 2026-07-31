@@ -59,6 +59,7 @@ export default function DocumentReviewScreen({
   const [draft, setDraft] = useState<DocumentDraft | null>(null);
   const [metadata, setMetadata] = useState<DocumentMetadata | null>(null);
   const [claims, setClaims] = useState<ClaimSet | null>(null);
+  const [rawText, setRawText] = useState('');
   const [loadingError, setLoadingError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -74,6 +75,7 @@ export default function DocumentReviewScreen({
           documentDateAsWritten: loadedDraft.documentDateAsWritten,
         });
         setClaims(loadedDraft.proposedClaims);
+        setRawText(loadedDraft.rawText);
       })
       .catch((error) =>
         setLoadingError(apiErrorMessage(error, 'This draft could not be opened.'))
@@ -83,7 +85,8 @@ export default function DocumentReviewScreen({
   const unresolved = useMemo(() => {
     if (!draft || !claims) return [];
     return draft.uncertainSpans.filter((span) => {
-      const currentValue = valueAtPath(claims, span.fieldPath);
+      const currentValue =
+        span.fieldPath === 'rawText' ? rawText : valueAtPath(claims, span.fieldPath);
       return (
         typeof currentValue !== 'string' ||
         currentValue === span.textAsRead ||
@@ -91,7 +94,7 @@ export default function DocumentReviewScreen({
         currentValue.trim() === ''
       );
     });
-  }, [claims, draft]);
+  }, [claims, draft, rawText]);
 
   const updateMedication = (index: number, changes: Partial<MedicationClaim>) => {
     setClaims((current) =>
@@ -126,11 +129,15 @@ export default function DocumentReviewScreen({
       await confirmDraft({
         draftId,
         actorId,
+        correctedRawText: rawText,
         metadata,
         claims,
         resolvedUncertainties: draft.uncertainSpans.map((span) => ({
           fieldPath: span.fieldPath,
-          correctedValue: String(valueAtPath(claims, span.fieldPath)),
+          correctedValue:
+            span.fieldPath === 'rawText'
+              ? rawText
+              : String(valueAtPath(claims, span.fieldPath)),
         })),
       });
       onFinished();
@@ -165,6 +172,8 @@ export default function DocumentReviewScreen({
   }
 
   const isImage = draft.mimeType.startsWith('image/');
+  const isAudio = draft.mimeType.startsWith('audio/');
+  const isTyped = draft.captureKind === 'typed';
   const source = sourceUrl(draft.sourceFileUrl);
 
   return (
@@ -178,7 +187,7 @@ export default function DocumentReviewScreen({
 
           <Text style={styles.eyebrow}>HUMAN CONFIRMATION REQUIRED</Text>
           <Text accessibilityRole="header" style={typography.title}>
-            Check the source before confirming
+            Check this capture before confirming
           </Text>
           <Text style={styles.intro}>
             Edit anything that does not match the source. The extracted wording is not part of the resident record
@@ -216,24 +225,51 @@ export default function DocumentReviewScreen({
                   source={{ uri: source }}
                   style={styles.sourceImage}
                 />
-              ) : (
+              ) : isAudio ? (
+                React.createElement('audio', {
+                  'aria-label': `Voice memo ${draft.originalFilename}`,
+                  controls: true,
+                  src: source,
+                  style: { width: '100%' },
+                })
+              ) : !isTyped ? (
                 <Pressable
                   accessibilityRole="link"
                   onPress={() => Linking.openURL(source)}
                   style={styles.openSourceButton}
                 >
-                  <Text style={styles.openSourceText}>Open original {draft.mimeType.includes('pdf') ? 'PDF' : 'DOCX'} ↗</Text>
+                  <Text style={styles.openSourceText}>
+                    Open original {draft.mimeType.includes('pdf') ? 'PDF' : 'DOCX'} ↗
+                  </Text>
                 </Pressable>
-              )}
-              <Text style={styles.rawLabel}>Extracted source wording</Text>
-              <Text selectable style={styles.rawText}>
-                {draft.rawText}
+              ) : null}
+              <Text style={styles.rawLabel}>
+                {isAudio ? 'Transcript to confirm' : isTyped ? 'Typed observation' : 'Extracted wording to confirm'}
               </Text>
+              <TextInput
+                accessibilityLabel="Captured wording or transcript"
+                multiline
+                onChangeText={setRawText}
+                style={[
+                  styles.rawTextInput,
+                  draft.uncertainSpans.some((span) => span.fieldPath === 'rawText') &&
+                  unresolved.length > 0
+                    ? styles.inputUncertain
+                    : null,
+                ]}
+                testID="capture-raw-text"
+                value={rawText}
+              />
+              {draft.transcriptSegments.length > 0 ? (
+                <Text style={styles.sourceReference}>
+                  Transcript source: {draft.transcriptSegments.length} timestamped segment
+                </Text>
+              ) : null}
             </View>
 
             <View style={styles.reviewColumn}>
               <View style={styles.claimCard}>
-                <Text style={styles.sectionLabel}>DOCUMENT DETAILS</Text>
+                <Text style={styles.sectionLabel}>CAPTURE DETAILS</Text>
                 <Text style={styles.label}>Provider or clinic</Text>
                 <TextInput
                   accessibilityLabel="Provider or clinic"
@@ -445,7 +481,7 @@ export default function DocumentReviewScreen({
                 styles.confirmButton,
                 (submitting || unresolved.length > 0) && styles.confirmButtonDisabled,
               ]}
-              testID="confirm-document"
+              testID="confirm-capture"
             >
               {submitting ? <ActivityIndicator color={colors.primaryText} /> : null}
               <Text
@@ -454,7 +490,7 @@ export default function DocumentReviewScreen({
                   (submitting || unresolved.length > 0) && styles.confirmTextDisabled,
                 ]}
               >
-                {submitting ? 'Confirming…' : 'Confirm document'}
+                {submitting ? 'Confirming…' : 'Confirm capture'}
               </Text>
             </Pressable>
           </View>
@@ -569,13 +605,17 @@ const styles = StyleSheet.create({
   },
   openSourceText: { color: colors.primary, fontSize: 18, fontWeight: '700' },
   rawLabel: { ...typography.body, fontWeight: '800', marginTop: spacing.lg },
-  rawText: {
+  rawTextInput: {
     ...typography.body,
-    color: colors.muted,
+    color: colors.text,
     backgroundColor: colors.background,
+    borderWidth: 2,
+    borderColor: colors.border,
     borderRadius: 12,
     padding: spacing.md,
     marginTop: spacing.sm,
+    minHeight: 150,
+    textAlignVertical: 'top',
   },
   label: { ...typography.body, fontWeight: '700', marginTop: spacing.sm },
   input: {

@@ -7,6 +7,14 @@ export type Discipline =
   | 'pharmacy'
   | 'coordinator';
 export type Language = 'en' | 'zh-CN';
+export type CaptureKind = 'photo' | 'document' | 'voice' | 'typed';
+export type CaptureContext =
+  | 'handwritten_note'
+  | 'medication_chart'
+  | 'whiteboard'
+  | 'care_document'
+  | 'voice_memo'
+  | 'typed_observation';
 export type DocumentType =
   | 'after_visit_summary'
   | 'discharge_summary'
@@ -96,6 +104,14 @@ export interface UncertainSpan {
   resolved: boolean;
 }
 
+export interface TranscriptSegment {
+  id: string;
+  startSeconds: number;
+  endSeconds: number;
+  text: string;
+  confidence: number | null;
+}
+
 interface SourceClaim {
   id: string;
   confidence: Confidence;
@@ -144,6 +160,10 @@ export interface DocumentDraft extends DocumentMetadata {
   residentId: string;
   createdByActorId: string;
   discipline: Discipline | null;
+  captureKind: CaptureKind;
+  captureContext: CaptureContext;
+  mediaDurationSeconds: number | null;
+  transcriptSegments: TranscriptSegment[];
   processingStatus: 'processing' | 'ready' | 'error';
   originalFilename: string;
   mimeType: string;
@@ -165,6 +185,10 @@ export interface ConfirmedDocument extends DocumentMetadata {
   createdByActorId: string;
   confirmedByActorId: string;
   discipline: Discipline | null;
+  captureKind: CaptureKind;
+  captureContext: CaptureContext;
+  mediaDurationSeconds: number | null;
+  transcriptSegments: TranscriptSegment[];
   originalFilename: string;
   mimeType: string;
   sourceFileUrl: string;

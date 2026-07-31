@@ -28,6 +28,7 @@ const fixtureConfig: AppConfig = {
     ocr: 'mistral-ocr-latest',
     vision: 'mistral-small-latest',
     text: 'mistral-small-latest',
+    audio: 'voxtral-mini-latest',
     reconciliation: 'mistral-medium-latest',
   },
 };
@@ -90,6 +91,10 @@ function document(
     createdByActorId: 'specialist-rn-demo',
     confirmedByActorId: 'specialist-rn-demo',
     discipline: 'registered_nurse',
+    captureKind: 'document',
+    captureContext: 'care_document',
+    mediaDurationSeconds: null,
+    transcriptSegments: [],
     documentType: 'after_visit_summary',
     providerAsWritten: `Provider ${id}`,
     specialtyAsWritten: 'General medicine',

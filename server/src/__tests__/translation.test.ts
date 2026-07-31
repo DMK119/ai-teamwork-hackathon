@@ -17,6 +17,7 @@ const fixtureConfig: AppConfig = {
     ocr: 'mistral-ocr-latest',
     vision: 'mistral-small-latest',
     text: 'mistral-small-latest',
+    audio: 'voxtral-mini-latest',
     reconciliation: 'mistral-medium-latest',
   },
 };
@@ -27,6 +28,10 @@ const document: ConfirmedDocument = {
   createdByActorId: 'caregiver-demo',
   confirmedByActorId: 'caregiver-demo',
   discipline: null,
+  captureKind: 'document',
+  captureContext: 'care_document',
+  mediaDurationSeconds: null,
+  transcriptSegments: [],
   documentType: 'laboratory_result',
   providerAsWritten: 'Harbour Hospital',
   specialtyAsWritten: 'General medicine',

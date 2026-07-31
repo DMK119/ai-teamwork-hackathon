@@ -2,7 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import type { ClaimSet, Confidence, Provenance, UncertainSpan } from '../contracts';
+import type {
+  ClaimSet,
+  Confidence,
+  Provenance,
+  TranscriptSegment,
+  UncertainSpan,
+} from '../contracts';
 
 export const FIXTURE_DIRECTORY = path.resolve(__dirname, '../../fixtures');
 
@@ -12,6 +18,7 @@ interface FixtureExtraction {
   provenance: Provenance[];
   uncertainSpans: UncertainSpan[];
   claims: ClaimSet;
+  transcriptSegments?: TranscriptSegment[];
 }
 
 interface FixtureDefinition {
@@ -222,6 +229,71 @@ const FIXTURES: readonly FixtureDefinition[] = [
         instructions: [],
         labResults: [],
       },
+    }),
+  },
+  {
+    filename: 'handwritten-rounds-note.png',
+    createExtraction: () => ({
+      rawText:
+        '31 July, 9:20 am\nWalked to dining room with frame.\nLeft knee sore after physio.\nRN to mention at afternoon handover.',
+      extractionConfidence: 'high',
+      provenance: [
+        block(
+          'handwriting-observation-1',
+          'Walked to dining room with frame.',
+          0.96,
+          { x: 52, y: 170, width: 730, height: 60 }
+        ),
+        block(
+          'handwriting-observation-2',
+          'Left knee sore after physio.',
+          0.94,
+          { x: 52, y: 245, width: 650, height: 60 }
+        ),
+        block(
+          'handwriting-follow-up',
+          'RN to mention at afternoon handover.',
+          0.95,
+          { x: 52, y: 320, width: 760, height: 60 }
+        ),
+      ],
+      uncertainSpans: [],
+      claims: { medications: [], instructions: [], labResults: [] },
+      transcriptSegments: [],
+    }),
+  },
+  {
+    filename: 'uncertain-hydration-memo.wav',
+    createExtraction: () => ({
+      rawText: 'Resident ate half lunch and drank 20? mL water.',
+      extractionConfidence: 'uncertain',
+      provenance: [
+        block(
+          'transcript-segment-1',
+          'Resident ate half lunch and drank 20? mL water.',
+          0.54
+        ),
+      ],
+      uncertainSpans: [
+        {
+          fieldPath: 'rawText',
+          textAsRead: 'Resident ate half lunch and drank 20? mL water.',
+          reason: 'One spoken quantity has low transcription confidence. Listen and correct it.',
+          sourcePage: null,
+          sourceBlockIds: ['transcript-segment-1'],
+          resolved: false,
+        },
+      ],
+      claims: { medications: [], instructions: [], labResults: [] },
+      transcriptSegments: [
+        {
+          id: 'transcript-segment-1',
+          startSeconds: 0,
+          endSeconds: 1,
+          text: 'Resident ate half lunch and drank 20? mL water.',
+          confidence: 0.54,
+        },
+      ],
     }),
   },
 ] as const;

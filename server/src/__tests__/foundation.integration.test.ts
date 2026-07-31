@@ -26,6 +26,7 @@ describe('Care Circle foundation', () => {
         ocr: 'mistral-ocr-latest',
         vision: 'mistral-small-latest',
         text: 'mistral-small-latest',
+        audio: 'voxtral-mini-latest',
         reconciliation: 'mistral-medium-latest',
       },
     };
@@ -44,7 +45,7 @@ describe('Care Circle foundation', () => {
       service: 'care-circle-translator',
       fixtureMode: true,
       mistralConfigured: false,
-      schemaVersion: 3,
+      schemaVersion: 4,
     });
     expect(JSON.stringify(response.body)).not.toContain('apiKey');
   });

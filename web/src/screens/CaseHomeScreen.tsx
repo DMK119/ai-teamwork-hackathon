@@ -98,7 +98,7 @@ export default function CaseHomeScreen({
               <View style={styles.statusRow}>
                 <View style={styles.statusCard}>
                   <Text style={styles.statusValue}>{resident.documentCount}</Text>
-                  <Text style={styles.statusLabel}>Confirmed documents</Text>
+                  <Text style={styles.statusLabel}>Confirmed captures</Text>
                 </View>
                 <View style={styles.statusCard}>
                   <Text style={styles.statusValue}>{resident.medicationCount}</Text>
@@ -123,9 +123,9 @@ export default function CaseHomeScreen({
               <View style={styles.section}>
                 <View style={styles.sectionHeading}>
                   <View style={styles.sectionCopy}>
-                    <Text style={typography.subtitle}>Source documents</Text>
+                    <Text style={typography.subtitle}>Captured updates and source documents</Text>
                     <Text style={styles.sectionDescription}>
-                      Every document and extracted field is reviewed before it joins this resident record.
+                      Every photo, voice memo, note, and document is reviewed before it joins this resident record.
                     </Text>
                   </View>
                   <Pressable
@@ -133,14 +133,14 @@ export default function CaseHomeScreen({
                     onPress={onAddDocument}
                     style={styles.addButton}
                   >
-                    <Text style={styles.addButtonText}>Add a document</Text>
+                    <Text style={styles.addButtonText}>Capture observation</Text>
                   </Pressable>
                 </View>
                 {documents.length === 0 ? (
                   <View style={styles.emptyState}>
-                    <Text style={styles.emptyTitle}>No confirmed documents yet</Text>
+                    <Text style={styles.emptyTitle}>No confirmed captures yet</Text>
                     <Text style={styles.emptyText}>
-                      Add a synthetic source, review its wording, then confirm it.
+                      Capture a synthetic observation, review its wording, then confirm it.
                     </Text>
                   </View>
                 ) : (
@@ -160,7 +160,13 @@ export default function CaseHomeScreen({
                         <View style={styles.documentHeading}>
                           <View style={styles.documentTitleGroup}>
                             <Text style={styles.documentType}>
-                              {DOCUMENT_TYPE_LABELS[document.documentType]}
+                              {document.captureKind === 'voice'
+                                ? 'Voice memo'
+                                : document.captureKind === 'photo'
+                                  ? 'Photo'
+                                  : document.captureKind === 'typed'
+                                    ? 'Typed observation'
+                                    : DOCUMENT_TYPE_LABELS[document.documentType]}
                             </Text>
                             <Text style={styles.documentName}>{document.originalFilename}</Text>
                           </View>
@@ -168,6 +174,9 @@ export default function CaseHomeScreen({
                         </View>
                         <Text style={styles.documentMeta}>
                           {document.providerAsWritten || 'Provider not recorded'}
+                          {document.discipline
+                            ? ` · ${document.discipline.replaceAll('_', ' ')}`
+                            : ''}
                           {document.documentDateAsWritten
                             ? ` · ${document.documentDateAsWritten}`
                             : ''}

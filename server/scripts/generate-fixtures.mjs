@@ -95,6 +95,41 @@ await page.screenshot({
   quality: 58,
 });
 
+await page.setViewportSize({ width: 900, height: 620 });
+await page.setContent(`
+  <style>
+    ${baseStyles}
+    body { background: #d8dbd4; }
+    .paper {
+      min-height: 620px;
+      transform: rotate(.45deg);
+      padding: 48px 60px;
+      background:
+        repeating-linear-gradient(#fffdf4 0 42px, #b8d0df 43px 44px);
+      border: 10px solid #e7e1cd;
+    }
+    .demo { font-family: Arial, sans-serif; font-size: 16px; }
+    .hand {
+      color: #1f3657;
+      font-family: "Bradley Hand", "Comic Sans MS", cursive;
+      font-size: 34px;
+      line-height: 1.55;
+      transform: rotate(-.3deg);
+    }
+  </style>
+  <main class="paper">
+    <div class="demo">SYNTHETIC HANDWRITTEN ROUNDS NOTE</div>
+    <p class="hand">31 July, 9:20 am</p>
+    <p class="hand">Walked to dining room with frame.</p>
+    <p class="hand">Left knee sore after physio.</p>
+    <p class="hand">RN to mention at afternoon handover.</p>
+  </main>
+`);
+await page.screenshot({
+  path: path.join(fixtureDirectory, 'handwritten-rounds-note.png'),
+  type: 'png',
+});
+
 await page.setViewportSize({ width: 794, height: 1123 });
 await page.setContent(`
   <style>
@@ -148,4 +183,23 @@ execFileSync('/usr/bin/textutil', [
 ]);
 fs.unlinkSync(temporaryHtmlPath);
 
-console.log(`Generated four synthetic fixtures in ${fixtureDirectory}`);
+const sampleRate = 16_000;
+const seconds = 1;
+const audioBytes = sampleRate * seconds * 2;
+const wav = Buffer.alloc(44 + audioBytes);
+wav.write('RIFF', 0, 'ascii');
+wav.writeUInt32LE(36 + audioBytes, 4);
+wav.write('WAVE', 8, 'ascii');
+wav.write('fmt ', 12, 'ascii');
+wav.writeUInt32LE(16, 16);
+wav.writeUInt16LE(1, 20);
+wav.writeUInt16LE(1, 22);
+wav.writeUInt32LE(sampleRate, 24);
+wav.writeUInt32LE(sampleRate * 2, 28);
+wav.writeUInt16LE(2, 32);
+wav.writeUInt16LE(16, 34);
+wav.write('data', 36, 'ascii');
+wav.writeUInt32LE(audioBytes, 40);
+fs.writeFileSync(path.join(fixtureDirectory, 'uncertain-hydration-memo.wav'), wav);
+
+console.log(`Generated six synthetic fixtures in ${fixtureDirectory}`);

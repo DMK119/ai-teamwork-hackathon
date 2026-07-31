@@ -18,6 +18,7 @@ import {
   TranslationContentSchema,
   TranslationRecordSchema,
   TranslationRequestSchema,
+  TranscriptSegmentSchema,
   UncertainSpanSchema,
   type ClaimSet,
   type ConfirmedDocument,
@@ -28,6 +29,8 @@ import { requireDemoActor, requireResidentAccess } from '../http/demoAccess';
 import { sendApiError } from '../http/errors';
 import {
   MAX_UPLOAD_BYTES,
+  MAX_AUDIO_BYTES,
+  MAX_AUDIO_SECONDS,
   UploadValidationError,
   validateUpload,
 } from '../lib/uploadValidation';
@@ -43,6 +46,10 @@ interface DocumentDraftRow {
   resident_id: string;
   created_by_actor_id: string;
   discipline: DocumentDraft['discipline'];
+  capture_kind: DocumentDraft['captureKind'];
+  capture_context: DocumentDraft['captureContext'];
+  media_duration_seconds: number | null;
+  transcript_segments_json: string;
   processing_status: 'processing' | 'ready' | 'error';
   document_type: string;
   provider_as_written: string | null;
@@ -68,6 +75,10 @@ interface DocumentRow {
   created_by_actor_id: string;
   confirmed_by_actor_id: string;
   discipline: ConfirmedDocument['discipline'];
+  capture_kind: ConfirmedDocument['captureKind'];
+  capture_context: ConfirmedDocument['captureContext'];
+  media_duration_seconds: number | null;
+  transcript_segments_json: string;
   document_type: string;
   provider_as_written: string | null;
   specialty_as_written: string | null;
@@ -97,7 +108,8 @@ interface TranslationRow {
 
 const DRAFT_SELECT = `
   SELECT
-    id, resident_id, created_by_actor_id, discipline, processing_status, document_type, provider_as_written,
+    id, resident_id, created_by_actor_id, discipline, capture_kind, capture_context,
+    media_duration_seconds, transcript_segments_json, processing_status, document_type, provider_as_written,
     specialty_as_written, document_date_as_written, original_filename,
     mime_type, source_file_url, raw_text, extraction_confidence,
     uncertain_spans_json, provenance_json, proposed_claims_json,
@@ -108,6 +120,7 @@ const DRAFT_SELECT = `
 const DOCUMENT_SELECT = `
   SELECT
     id, resident_id, created_by_actor_id, confirmed_by_actor_id, discipline,
+    capture_kind, capture_context, media_duration_seconds, transcript_segments_json,
     document_type, provider_as_written, specialty_as_written,
     document_date_as_written, original_filename, mime_type, source_file_url,
     raw_text, extraction_confidence, provenance_json, revision, confirmed_at,
@@ -125,6 +138,13 @@ function mapDraft(row: DocumentDraftRow): DocumentDraft {
     residentId: row.resident_id,
     createdByActorId: row.created_by_actor_id,
     discipline: row.discipline,
+    captureKind: row.capture_kind,
+    captureContext: row.capture_context,
+    mediaDurationSeconds: row.media_duration_seconds,
+    transcriptSegments: parseJson(
+      row.transcript_segments_json,
+      z.array(TranscriptSegmentSchema)
+    ),
     processingStatus: row.processing_status,
     documentType: row.document_type,
     providerAsWritten: row.provider_as_written,
@@ -231,6 +251,13 @@ function mapDocument(database: DatabaseSync, row: DocumentRow): ConfirmedDocumen
     createdByActorId: row.created_by_actor_id,
     confirmedByActorId: row.confirmed_by_actor_id,
     discipline: row.discipline,
+    captureKind: row.capture_kind,
+    captureContext: row.capture_context,
+    mediaDurationSeconds: row.media_duration_seconds,
+    transcriptSegments: parseJson(
+      row.transcript_segments_json,
+      z.array(TranscriptSegmentSchema)
+    ),
     documentType: row.document_type,
     providerAsWritten: row.provider_as_written,
     specialtyAsWritten: row.specialty_as_written,
@@ -327,6 +354,7 @@ function claimValueAtPath(claims: ClaimSet, fieldPath: string): unknown {
 
 function validateResolvedUncertainties(
   draft: DocumentDraft,
+  correctedRawText: string,
   claims: ClaimSet,
   resolutions: Array<{ fieldPath: string; correctedValue: string }>
 ): boolean {
@@ -335,7 +363,10 @@ function validateResolvedUncertainties(
     .every((span) => {
       const resolution = resolutions.find((item) => item.fieldPath === span.fieldPath);
       if (!resolution) return false;
-      const currentValue = claimValueAtPath(claims, span.fieldPath);
+      const currentValue =
+        span.fieldPath === 'rawText'
+          ? correctedRawText
+          : claimValueAtPath(claims, span.fieldPath);
       return (
         currentValue === resolution.correctedValue &&
         resolution.correctedValue !== span.textAsRead &&
@@ -448,16 +479,18 @@ export function createDocumentsRouter(
           message: 'The file upload could not be read.',
         });
       }
-      if (!request.file) {
-        return sendApiError(response, {
-          status: 400,
-          code: 'FILE_REQUIRED',
-          message: 'Choose a JPEG, PNG, PDF, or DOCX file.',
-        });
-      }
-
       const parsedFields = IngestDocumentFieldsSchema.safeParse({
         residentId: request.body.residentId,
+        captureKind:
+          request.body.captureKind ??
+          (request.file?.mimetype.startsWith('image/') ? 'photo' : 'document'),
+        captureContext:
+          request.body.captureContext ??
+          (request.file?.mimetype.startsWith('image/')
+            ? 'medication_chart'
+            : 'care_document'),
+        mediaDurationSeconds: nullableText(request.body.mediaDurationSeconds),
+        typedText: nullableText(request.body.typedText),
         documentType: request.body.documentType,
         providerAsWritten: nullableText(request.body.providerAsWritten),
         specialtyAsWritten: nullableText(request.body.specialtyAsWritten),
@@ -466,8 +499,8 @@ export function createDocumentsRouter(
       if (!parsedFields.success) {
         return sendApiError(response, {
           status: 400,
-          code: 'INVALID_DOCUMENT_METADATA',
-          message: 'Check the resident, document type, provider, specialty, and document date.',
+          code: 'INVALID_CAPTURE_METADATA',
+          message: 'Check the resident, capture type, source details, and duration.',
         });
       }
 
@@ -475,31 +508,72 @@ export function createDocumentsRouter(
       if (!actor) return;
       if (!requireResidentAccess(database, actor.id, parsedFields.data.residentId, response)) return;
 
-      let validatedUpload;
-      try {
-        validatedUpload = validateUpload({
-          originalFilename: request.file.originalname,
-          mimeType: request.file.mimetype,
-          buffer: request.file.buffer,
-        });
-      } catch (error) {
-        if (error instanceof UploadValidationError) {
+      let captureBuffer: Buffer;
+      let originalFilename: string;
+      let mimeType: string;
+      let safeFilename: string;
+      if (parsedFields.data.captureKind === 'typed') {
+        if (request.file || !parsedFields.data.typedText) {
           return sendApiError(response, {
-            status: 415,
-            code: error.code,
-            message: error.message,
+            status: 400,
+            code: 'TYPED_OBSERVATION_INVALID',
+            message: 'Type an observation without attaching a file.',
           });
         }
-        throw error;
+        captureBuffer = Buffer.from(parsedFields.data.typedText, 'utf8');
+        originalFilename = 'typed-observation.txt';
+        mimeType = 'text/plain';
+        safeFilename = originalFilename;
+      } else {
+        if (!request.file) {
+          return sendApiError(response, {
+            status: 400,
+            code: 'FILE_REQUIRED',
+            message: 'Choose a photo, PDF, DOCX, or short audio file.',
+          });
+        }
+        if (
+          parsedFields.data.captureKind === 'voice' &&
+          (request.file.size > MAX_AUDIO_BYTES ||
+            parsedFields.data.mediaDurationSeconds === null ||
+            parsedFields.data.mediaDurationSeconds > MAX_AUDIO_SECONDS)
+        ) {
+          return sendApiError(response, {
+            status: 413,
+            code: 'AUDIO_LIMIT_EXCEEDED',
+            message: 'Voice memos must be no longer than 60 seconds and no larger than 10 MB.',
+          });
+        }
+        try {
+          const validatedUpload = validateUpload({
+            originalFilename: request.file.originalname,
+            mimeType: request.file.mimetype,
+            buffer: request.file.buffer,
+            captureKind: parsedFields.data.captureKind,
+          });
+          captureBuffer = request.file.buffer;
+          originalFilename = request.file.originalname;
+          mimeType = validatedUpload.mimeType;
+          safeFilename = validatedUpload.safeFilename;
+        } catch (error) {
+          if (error instanceof UploadValidationError) {
+            return sendApiError(response, {
+              status: 415,
+              code: error.code,
+              message: error.message,
+            });
+          }
+          throw error;
+        }
       }
 
       const currentTime = now();
       cleanupExpiredDrafts(database, config.storagePath, currentTime);
       const draftId = uuid();
-      const relativeFilePath = path.join('drafts', draftId, validatedUpload.safeFilename);
+      const relativeFilePath = path.join('drafts', draftId, safeFilename);
       const draftFilePath = path.join(config.storagePath, relativeFilePath);
       fs.mkdirSync(path.dirname(draftFilePath), { recursive: true });
-      fs.writeFileSync(draftFilePath, request.file.buffer, { flag: 'wx' });
+      fs.writeFileSync(draftFilePath, captureBuffer, { flag: 'wx' });
 
       const expiresAt = new Date(currentTime.getTime() + 24 * 60 * 60 * 1000).toISOString();
       const timestamp = currentTime.toISOString();
@@ -507,23 +581,27 @@ export function createDocumentsRouter(
         .prepare(
           `INSERT INTO document_drafts (
             id, resident_id, created_by_actor_id, discipline,
+            capture_kind, capture_context, media_duration_seconds, transcript_segments_json,
             processing_status, document_type, provider_as_written,
             specialty_as_written, document_date_as_written, original_filename,
             mime_type, source_file_url, extraction_confidence, expires_at,
             created_at, updated_at
-          ) VALUES (?, ?, ?, ?, 'processing', ?, ?, ?, ?, ?, ?, ?, 'medium', ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, '[]', 'processing', ?, ?, ?, ?, ?, ?, ?, 'medium', ?, ?, ?)`
         )
         .run(
           draftId,
           parsedFields.data.residentId,
           actor.id,
           actor.discipline,
+          parsedFields.data.captureKind,
+          parsedFields.data.captureContext,
+          parsedFields.data.mediaDurationSeconds,
           parsedFields.data.documentType,
           parsedFields.data.providerAsWritten,
           parsedFields.data.specialtyAsWritten,
           parsedFields.data.documentDateAsWritten,
-          request.file.originalname,
-          validatedUpload.mimeType,
+          originalFilename,
+          mimeType,
           storageUrl(relativeFilePath),
           expiresAt,
           timestamp,
@@ -533,10 +611,14 @@ export function createDocumentsRouter(
       try {
         const processed = await processDocument({
           config,
-          buffer: request.file.buffer,
-          mimeType: validatedUpload.mimeType,
+          buffer: captureBuffer,
+          mimeType,
           documentType: parsedFields.data.documentType,
           draftId,
+          captureKind: parsedFields.data.captureKind,
+          captureContext: parsedFields.data.captureContext,
+          originalFilename,
+          typedText: parsedFields.data.typedText,
         });
         database
           .prepare(
@@ -546,6 +628,7 @@ export function createDocumentsRouter(
                  extraction_confidence = ?,
                  uncertain_spans_json = ?,
                  provenance_json = ?,
+                 transcript_segments_json = ?,
                  proposed_claims_json = ?,
                  processing_error = NULL,
                  updated_at = ?
@@ -556,6 +639,7 @@ export function createDocumentsRouter(
             processed.extractionConfidence,
             JSON.stringify(processed.uncertainSpans),
             JSON.stringify(processed.provenance),
+            JSON.stringify(processed.transcriptSegments),
             JSON.stringify(processed.claims),
             now().toISOString(),
             draftId
@@ -577,21 +661,21 @@ export function createDocumentsRouter(
              WHERE id = ?`
           )
           .run(message, now().toISOString(), draftId);
-        response.setHeader('Location', `/api/documents/drafts/${draftId}`);
+        response.setHeader('Location', `/api/captures/drafts/${draftId}`);
         return sendApiError(response, {
           status: 503,
-          code: 'DOCUMENT_PROCESSING_FAILED',
-          message: 'The source was saved as a draft, but extraction failed. It is safe to retry.',
+          code: 'CAPTURE_PROCESSING_FAILED',
+          message: 'The source was saved as a draft, but processing failed. It is safe to retry.',
           retryable: true,
         });
       }
       })().catch((error: unknown) => {
-        console.error('[document-ingest] unexpected failure', error);
+        console.error('[capture-ingest] unexpected failure', error);
         if (!response.headersSent) {
           sendApiError(response, {
             status: 500,
             code: 'INGESTION_FAILED',
-            message: 'The document could not be saved. Nothing was added to the resident record.',
+            message: 'The capture could not be saved. Nothing was added to the resident record.',
             retryable: true,
           });
         }
@@ -661,7 +745,10 @@ export function createDocumentsRouter(
       });
     }
 
-    const parsedBody = ConfirmDraftRequestSchema.safeParse(request.body);
+    const parsedBody = ConfirmDraftRequestSchema.safeParse({
+      ...request.body,
+      correctedRawText: request.body.correctedRawText ?? draft.rawText,
+    });
     if (!parsedBody.success) {
       return sendApiError(response, {
         status: 400,
@@ -672,6 +759,7 @@ export function createDocumentsRouter(
     if (
       !validateResolvedUncertainties(
         draft,
+        parsedBody.data.correctedRawText,
         parsedBody.data.claims,
         parsedBody.data.resolvedUncertainties
       )
@@ -698,11 +786,12 @@ export function createDocumentsRouter(
         .prepare(
           `INSERT INTO documents (
             id, resident_id, created_by_actor_id, confirmed_by_actor_id, discipline,
+            capture_kind, capture_context, media_duration_seconds, transcript_segments_json,
             document_type, provider_as_written, specialty_as_written,
             document_date_as_written, original_filename, mime_type, source_file_url,
             raw_text, extraction_confidence, provenance_json, revision,
             confirmed_at, created_at, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
         )
         .run(
           documentId,
@@ -710,6 +799,10 @@ export function createDocumentsRouter(
           draft.createdByActorId,
           actor.id,
           draft.discipline,
+          draft.captureKind,
+          draft.captureContext,
+          draft.mediaDurationSeconds,
+          JSON.stringify(draft.transcriptSegments),
           parsedBody.data.metadata.documentType,
           parsedBody.data.metadata.providerAsWritten,
           parsedBody.data.metadata.specialtyAsWritten,
@@ -717,7 +810,7 @@ export function createDocumentsRouter(
           draft.originalFilename,
           draft.mimeType,
           storageUrl(confirmedRelativePath),
-          draft.rawText,
+          parsedBody.data.correctedRawText,
           draft.extractionConfidence,
           JSON.stringify(draft.provenance),
           timestamp,
@@ -728,7 +821,7 @@ export function createDocumentsRouter(
       database
         .prepare(
           `INSERT INTO activity_log (id, resident_id, actor_id, action, target_id, created_at)
-           VALUES (?, ?, ?, 'document_confirmed', ?, ?)`
+           VALUES (?, ?, ?, 'capture_confirmed', ?, ?)`
         )
         .run(uuid(), draft.residentId, actor.id, documentId, timestamp);
       database.prepare('DELETE FROM document_drafts WHERE id = ?').run(draft.id);
