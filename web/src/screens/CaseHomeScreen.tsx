@@ -26,11 +26,13 @@ export default function CaseHomeScreen({
   preferredLanguage,
   onBack,
   onAddDocument,
+  onOpenDocument,
 }: {
   caseId: string;
   preferredLanguage: Language;
   onBack: () => void;
   onAddDocument: () => void;
+  onOpenDocument: (documentId: string) => void;
 }) {
   const [careCase, setCareCase] = useState<CareCase | null>(null);
   const [documents, setDocuments] = useState<ConfirmedDocument[]>([]);
@@ -130,7 +132,17 @@ export default function CaseHomeScreen({
                 ) : (
                   <View style={styles.documentList}>
                     {documents.map((document) => (
-                      <View key={document.id} style={styles.documentCard}>
+                      <Pressable
+                        accessibilityLabel={`Open ${document.originalFilename}, ${DOCUMENT_TYPE_LABELS[document.documentType]}`}
+                        accessibilityRole="button"
+                        key={document.id}
+                        onPress={() => onOpenDocument(document.id)}
+                        style={({ pressed }) => [
+                          styles.documentCard,
+                          pressed && styles.documentCardPressed,
+                        ]}
+                        testID={`document-card-${document.id}`}
+                      >
                         <View style={styles.documentHeading}>
                           <View style={styles.documentTitleGroup}>
                             <Text style={styles.documentType}>
@@ -151,7 +163,8 @@ export default function CaseHomeScreen({
                           {document.claims.instructions.length} instructions ·{' '}
                           {document.claims.labResults.length} lab results
                         </Text>
-                      </View>
+                        <Text style={styles.openDocument}>Open source and explanation →</Text>
+                      </Pressable>
                     ))}
                   </View>
                 )}
@@ -321,6 +334,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: spacing.md,
   },
+  documentCardPressed: { borderColor: colors.primary, backgroundColor: colors.surfaceMuted },
   documentHeading: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -350,6 +364,13 @@ const styles = StyleSheet.create({
   },
   documentMeta: { ...typography.body, color: colors.muted, marginTop: spacing.sm },
   documentClaims: { ...typography.caption, fontWeight: '700', marginTop: spacing.sm },
+  openDocument: {
+    color: colors.primary,
+    fontSize: 17,
+    lineHeight: 24,
+    fontWeight: '800',
+    marginTop: spacing.md,
+  },
   stateBox: {
     minHeight: 320,
     alignItems: 'center',

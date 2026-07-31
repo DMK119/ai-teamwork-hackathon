@@ -13,6 +13,9 @@ import type {
   DocumentResponse,
   DocumentsResponse,
   DraftResponse,
+  Language,
+  TranslationRecord,
+  TranslationResponse,
 } from '../types';
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:4000';
@@ -39,6 +42,22 @@ export function sourceUrl(relativeUrl: string): string {
 export async function fetchDocuments(caseId: string): Promise<ConfirmedDocument[]> {
   const { data } = await api.get<DocumentsResponse>(`/api/cases/${caseId}/documents`);
   return data.documents;
+}
+
+export async function fetchDocument(documentId: string): Promise<ConfirmedDocument> {
+  const { data } = await api.get<DocumentResponse>(`/api/documents/${documentId}`);
+  return data.document;
+}
+
+export async function translateDocument(
+  documentId: string,
+  language: Language
+): Promise<TranslationRecord> {
+  const { data } = await api.post<TranslationResponse>(
+    `/api/documents/${documentId}/translate`,
+    { language }
+  );
+  return data.translation;
 }
 
 export async function ingestDocument({

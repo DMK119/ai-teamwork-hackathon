@@ -188,6 +188,97 @@ export const ConfirmedDocumentSchema = DocumentMetadataSchema.extend({
   claims: ClaimSetSchema,
 }).strict();
 
+export const TranslationRequestSchema = z
+  .object({
+    language: LanguageSchema,
+  })
+  .strict();
+
+export const TranslationNarrativeSchema = z
+  .object({
+    claimId: z.string().min(1),
+    explanation: z.string().trim().min(1).max(700),
+  })
+  .strict();
+
+export const TranslationNarrativesSchema = z
+  .object({
+    medications: z.array(TranslationNarrativeSchema),
+    instructions: z.array(TranslationNarrativeSchema),
+    labResults: z.array(TranslationNarrativeSchema),
+  })
+  .strict();
+
+const TranslationSourceFields = {
+  sourcePage: z.number().int().nonnegative().nullable(),
+  sourceBlockIds: z.array(z.string()),
+};
+
+export const MedicationTranslationSchema = z
+  .object({
+    claimId: z.string().min(1),
+    originalWording: z.string().min(1),
+    nameAsWritten: z.string().min(1),
+    doseAsWritten: z.string().nullable(),
+    routeAsWritten: z.string().nullable(),
+    frequencyAsWritten: z.string().nullable(),
+    timingAsWritten: z.string().nullable(),
+    foodInstructionAsWritten: z.string().nullable(),
+    explanation: z.string().min(1),
+    ...TranslationSourceFields,
+  })
+  .strict();
+
+export const InstructionTranslationSchema = z
+  .object({
+    claimId: z.string().min(1),
+    originalWording: z.string().min(1),
+    dueDateAsWritten: z.string().nullable(),
+    dueDateIso: z.string().date().nullable(),
+    explanation: z.string().min(1),
+    ...TranslationSourceFields,
+  })
+  .strict();
+
+export const LabResultTranslationSchema = z
+  .object({
+    claimId: z.string().min(1),
+    originalWording: z.string().min(1),
+    testNameAsWritten: z.string().min(1),
+    valueAsWritten: z.string().min(1),
+    unitAsWritten: z.string().nullable(),
+    referenceRangeAsWritten: z.string().nullable(),
+    collectionDateAsWritten: z.string().nullable(),
+    explanation: z.string().min(1),
+    ...TranslationSourceFields,
+  })
+  .strict();
+
+export const TranslationContentSchema = z
+  .object({
+    documentId: z.string().min(1),
+    language: LanguageSchema,
+    documentRevision: z.number().int().positive(),
+    medications: z.array(MedicationTranslationSchema),
+    instructions: z.array(InstructionTranslationSchema),
+    labResults: z.array(LabResultTranslationSchema),
+  })
+  .strict();
+
+export const TranslationRecordSchema = z
+  .object({
+    id: z.string().min(1),
+    documentId: z.string().min(1),
+    language: LanguageSchema,
+    documentRevision: z.number().int().positive(),
+    content: TranslationContentSchema,
+    model: z.string().min(1),
+    readabilityGrade: z.number().finite().nullable(),
+    createdAt: z.string().datetime(),
+    cached: z.boolean(),
+  })
+  .strict();
+
 export const CaseSchema = z
   .object({
     id: z.string().min(1),
@@ -232,3 +323,6 @@ export type IngestDocumentFields = z.infer<typeof IngestDocumentFieldsSchema>;
 export type DocumentDraft = z.infer<typeof DocumentDraftSchema>;
 export type ConfirmDraftRequest = z.infer<typeof ConfirmDraftRequestSchema>;
 export type ConfirmedDocument = z.infer<typeof ConfirmedDocumentSchema>;
+export type TranslationNarratives = z.infer<typeof TranslationNarrativesSchema>;
+export type TranslationContent = z.infer<typeof TranslationContentSchema>;
+export type TranslationRecord = z.infer<typeof TranslationRecordSchema>;

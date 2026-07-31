@@ -13,14 +13,21 @@ import type { AppConfig } from './config';
 import { sendApiError } from './http/errors';
 import { createCasesRouter } from './routes/cases';
 import { createDocumentsRouter } from './routes/documents';
+import type { TranslationNarrativeGenerator } from './services/translation';
 
 export interface AppDependencies {
   database: DatabaseSync;
   config: AppConfig;
   now?: () => Date;
+  translationGenerator?: TranslationNarrativeGenerator;
 }
 
-export function createApp({ database, config, now = () => new Date() }: AppDependencies): Express {
+export function createApp({
+  database,
+  config,
+  now = () => new Date(),
+  translationGenerator,
+}: AppDependencies): Express {
   fs.mkdirSync(config.storagePath, { recursive: true });
 
   const app = express();
@@ -40,7 +47,10 @@ export function createApp({ database, config, now = () => new Date() }: AppDepen
   });
 
   app.use('/api/cases', createCasesRouter(database));
-  app.use('/api/documents', createDocumentsRouter(database, config, now));
+  app.use(
+    '/api/documents',
+    createDocumentsRouter(database, config, now, translationGenerator)
+  );
 
   app.use((_request, response) =>
     sendApiError(response, {

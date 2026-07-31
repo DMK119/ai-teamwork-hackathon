@@ -15,10 +15,14 @@ import {
   DocumentMetadataSchema,
   IngestDocumentFieldsSchema,
   ProvenanceSchema,
+  TranslationContentSchema,
+  TranslationRecordSchema,
+  TranslationRequestSchema,
   UncertainSpanSchema,
   type ClaimSet,
   type ConfirmedDocument,
   type DocumentDraft,
+  type TranslationRecord,
 } from '../contracts';
 import { sendApiError } from '../http/errors';
 import {
@@ -27,6 +31,11 @@ import {
   validateUpload,
 } from '../lib/uploadValidation';
 import { DocumentProcessingError, processDocument } from '../services/documentProcessor';
+import {
+  generateTranslation,
+  TranslationGenerationError,
+  type TranslationNarrativeGenerator,
+} from '../services/translation';
 
 interface DocumentDraftRow {
   id: string;
@@ -67,6 +76,17 @@ interface DocumentRow {
   confirmed_at: string;
   created_at: string;
   updated_at: string;
+}
+
+interface TranslationRow {
+  id: string;
+  document_id: string;
+  language: 'en' | 'zh-CN';
+  document_revision: number;
+  output_json: string;
+  model: string;
+  readability_grade: number | null;
+  created_at: string;
 }
 
 const DRAFT_SELECT = `
@@ -217,11 +237,35 @@ function mapDocument(database: DatabaseSync, row: DocumentRow): ConfirmedDocumen
   });
 }
 
+function mapTranslation(row: TranslationRow, cached: boolean): TranslationRecord {
+  return TranslationRecordSchema.parse({
+    id: row.id,
+    documentId: row.document_id,
+    language: row.language,
+    documentRevision: row.document_revision,
+    content: parseJson(row.output_json, TranslationContentSchema),
+    model: row.model,
+    readabilityGrade: row.readability_grade,
+    createdAt: row.created_at,
+    cached,
+  });
+}
+
 export function getConfirmedDocuments(database: DatabaseSync, caseId: string): ConfirmedDocument[] {
   const rows = database
     .prepare(`${DOCUMENT_SELECT} WHERE case_id = ? ORDER BY confirmed_at DESC, id`)
     .all(caseId) as unknown as DocumentRow[];
   return rows.map((row) => mapDocument(database, row));
+}
+
+export function getConfirmedDocument(
+  database: DatabaseSync,
+  documentId: string
+): ConfirmedDocument | null {
+  const row = database
+    .prepare(`${DOCUMENT_SELECT} WHERE id = ?`)
+    .get(documentId) as unknown as DocumentRow | undefined;
+  return row ? mapDocument(database, row) : null;
 }
 
 function storageUrl(relativePath: string): string {
@@ -363,7 +407,8 @@ function insertClaims(database: DatabaseSync, documentId: string, claims: ClaimS
 export function createDocumentsRouter(
   database: DatabaseSync,
   config: AppConfig,
-  now: () => Date
+  now: () => Date,
+  translationGenerator?: TranslationNarrativeGenerator
 ): Router {
   const router = Router();
   const upload = multer({
@@ -698,18 +743,99 @@ export function createDocumentsRouter(
     return response.status(201).json({ document: mapDocument(database, confirmedRow) });
   });
 
-  router.get('/:documentId', (request, response) => {
-    const row = database
-      .prepare(`${DOCUMENT_SELECT} WHERE id = ?`)
-      .get(request.params.documentId) as unknown as DocumentRow | undefined;
-    if (!row) {
+  router.post('/:documentId/translate', async (request, response) => {
+    const parsedBody = TranslationRequestSchema.safeParse(request.body);
+    if (!parsedBody.success) {
+      return sendApiError(response, {
+        status: 400,
+        code: 'INVALID_TRANSLATION_REQUEST',
+        message: 'Choose English or Simplified Chinese.',
+      });
+    }
+
+    const document = getConfirmedDocument(database, request.params.documentId);
+    if (!document) {
       return sendApiError(response, {
         status: 404,
         code: 'DOCUMENT_NOT_FOUND',
         message: 'Confirmed document not found.',
       });
     }
-    return response.json({ document: mapDocument(database, row) });
+
+    const findCached = () =>
+      database
+        .prepare(
+          `SELECT
+            id, document_id, language, document_revision, output_json,
+            model, readability_grade, created_at
+           FROM translations
+           WHERE document_id = ? AND language = ? AND document_revision = ?`
+        )
+        .get(
+          document.id,
+          parsedBody.data.language,
+          document.revision
+        ) as unknown as TranslationRow | undefined;
+    const cached = findCached();
+    if (cached) {
+      return response.json({ translation: mapTranslation(cached, true) });
+    }
+
+    try {
+      const generated = await generateTranslation({
+        config,
+        document,
+        language: parsedBody.data.language,
+        generator: translationGenerator,
+      });
+      const translationId = uuid();
+      const createdAt = now().toISOString();
+      database
+        .prepare(
+          `INSERT INTO translations (
+            id, document_id, language, document_revision, output_json,
+            model, readability_grade, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          translationId,
+          document.id,
+          parsedBody.data.language,
+          document.revision,
+          JSON.stringify(generated.content),
+          generated.model,
+          generated.readabilityGrade,
+          createdAt
+        );
+      const created = findCached();
+      if (!created) throw new Error('Translation cache row was not created.');
+      return response.status(201).json({ translation: mapTranslation(created, false) });
+    } catch (error) {
+      if (!(error instanceof TranslationGenerationError)) {
+        console.error(
+          '[document-translation] generation failed',
+          error instanceof Error ? error.name : 'unknown error'
+        );
+      }
+      return sendApiError(response, {
+        status: 503,
+        code: 'TRANSLATION_FAILED',
+        message: 'The explanation could not be created safely. It is safe to retry.',
+        retryable: true,
+      });
+    }
+  });
+
+  router.get('/:documentId', (request, response) => {
+    const document = getConfirmedDocument(database, request.params.documentId);
+    if (!document) {
+      return sendApiError(response, {
+        status: 404,
+        code: 'DOCUMENT_NOT_FOUND',
+        message: 'Confirmed document not found.',
+      });
+    }
+    return response.json({ document });
   });
 
   return router;

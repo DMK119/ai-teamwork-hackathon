@@ -161,3 +161,58 @@ export interface DocumentsResponse {
 export interface DocumentResponse {
   document: ConfirmedDocument;
 }
+
+interface TranslationSource {
+  claimId: string;
+  originalWording: string;
+  explanation: string;
+  sourcePage: number | null;
+  sourceBlockIds: string[];
+}
+
+export interface MedicationTranslation extends TranslationSource {
+  nameAsWritten: string;
+  doseAsWritten: string | null;
+  routeAsWritten: string | null;
+  frequencyAsWritten: string | null;
+  timingAsWritten: string | null;
+  foodInstructionAsWritten: string | null;
+}
+
+export interface InstructionTranslation extends TranslationSource {
+  dueDateAsWritten: string | null;
+  dueDateIso: string | null;
+}
+
+export interface LabResultTranslation extends TranslationSource {
+  testNameAsWritten: string;
+  valueAsWritten: string;
+  unitAsWritten: string | null;
+  referenceRangeAsWritten: string | null;
+  collectionDateAsWritten: string | null;
+}
+
+export interface TranslationContent {
+  documentId: string;
+  language: Language;
+  documentRevision: number;
+  medications: MedicationTranslation[];
+  instructions: InstructionTranslation[];
+  labResults: LabResultTranslation[];
+}
+
+export interface TranslationRecord {
+  id: string;
+  documentId: string;
+  language: Language;
+  documentRevision: number;
+  content: TranslationContent;
+  model: string;
+  readabilityGrade: number | null;
+  createdAt: string;
+  cached: boolean;
+}
+
+export interface TranslationResponse {
+  translation: TranslationRecord;
+}

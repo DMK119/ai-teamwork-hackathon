@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import CaseHomeScreen from '../screens/CaseHomeScreen';
 import CaseListScreen from '../screens/CaseListScreen';
 import DocumentReviewScreen from '../screens/DocumentReviewScreen';
+import DocumentTranslationScreen from '../screens/DocumentTranslationScreen';
 import UploadDocumentScreen from '../screens/UploadDocumentScreen';
 import WelcomeScreen from '../screens/WelcomeScreen';
 import type { CareCase, CareSession, Language } from '../types';
@@ -20,6 +21,10 @@ type RootStackParamList = {
   DocumentReview: {
     caseId: string;
     draftId: string;
+  };
+  DocumentTranslation: {
+    caseId: string;
+    documentId: string;
   };
 };
 
@@ -67,6 +72,21 @@ export default function RootNavigator({
               onAddDocument={() =>
                 navigation.navigate('UploadDocument', { caseId: route.params.caseId })
               }
+              onOpenDocument={(documentId) =>
+                navigation.navigate('DocumentTranslation', {
+                  caseId: route.params.caseId,
+                  documentId,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="DocumentTranslation">
+          {({ navigation, route }) => (
+            <DocumentTranslationScreen
+              documentId={route.params.documentId}
+              initialLanguage={session.preferredLanguage}
+              onBack={() => navigation.goBack()}
             />
           )}
         </Stack.Screen>
