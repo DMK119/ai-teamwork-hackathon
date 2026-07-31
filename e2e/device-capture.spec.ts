@@ -89,7 +89,9 @@ test('records a voice memo from the live microphone and preserves the file fallb
   await page.getByTestId('capture-kind-voice').click();
   await page.getByTestId('start-recording').click();
   await expect(page.getByText(/^Recording ·/)).toBeVisible();
-  await page.waitForTimeout(600);
+  // Allow at least four 250 ms MediaRecorder slices so headless Chromium
+  // consistently emits encoded data before the synthetic stream is stopped.
+  await page.waitForTimeout(1_200);
   await page.getByTestId('stop-recording').click();
 
   await expect(page.getByTestId('recorded-audio')).toBeVisible();

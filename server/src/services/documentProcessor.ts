@@ -4,12 +4,15 @@ import { z } from 'zod';
 
 import type { AppConfig } from '../config';
 import {
+  CareInstructionClaimSchema,
   ClaimSetSchema,
   type CaptureContext,
   type CaptureKind,
   type ClaimSet,
   type Confidence,
   type DocumentType,
+  LabResultClaimSchema,
+  MedicationClaimSchema,
   ObservationClaimSchema,
   type ObservationClaim,
   type Provenance,
@@ -61,9 +64,21 @@ const OcrResponseSchema = z
   })
   .passthrough();
 
+const ModelMedicationClaimSchema = MedicationClaimSchema.omit({
+  normalizedName: true,
+}).strict();
+
+const ModelClaimSetSchema = z
+  .object({
+    medications: z.array(ModelMedicationClaimSchema),
+    instructions: z.array(CareInstructionClaimSchema),
+    labResults: z.array(LabResultClaimSchema),
+  })
+  .strict();
+
 const StructuredExtractionSchema = z
   .object({
-    claims: ClaimSetSchema,
+    claims: ModelClaimSetSchema,
     observations: z.array(ObservationClaimSchema).default([]),
     uncertainSpans: z.array(UncertainSpanSchema),
   })
@@ -322,7 +337,7 @@ async function structureClaims({
       {
         role: 'system',
         content:
-          'Extract only explicit source claims. Return strict JSON with exactly three keys: claims, observations, and uncertainSpans. claims must contain medications, instructions, and labResults arrays matching the supplied contract. Use source wording verbatim. For each medication, nameAsWritten contains only the medicine name exactly as shown; never append its dose, route, schedule, or instruction. Put the exact dose in doseAsWritten. Never infer medicine identity from appearance, never guess unclear characters, and never add advice, a diagnosis, or a dose. IDs must be unique strings. sourcePage is zero-based. sourceBlockIds may only use supplied block IDs. Mark every unclear field in uncertainSpans with resolved=false.',
+          'Extract only explicit source claims. Return strict JSON with exactly three keys: claims, observations, and uncertainSpans. claims must contain medications, instructions, and labResults arrays matching the supplied contract. Use source wording verbatim. For each medication, nameAsWritten contains only the medicine name exactly as shown; never append its dose, route, schedule, or instruction. Put the exact dose in doseAsWritten. Do not return normalizedName; the server derives comparison values deterministically. Never infer medicine identity from appearance, never guess unclear characters, and never add advice, a diagnosis, or a dose. IDs must be unique strings. sourcePage is zero-based. sourceBlockIds may only use supplied block IDs. Mark every unclear field in uncertainSpans with resolved=false.',
       },
       {
         role: 'user',
@@ -336,7 +351,6 @@ async function structureClaims({
               {
                 id: 'string',
                 nameAsWritten: 'exact medicine name only; exclude dose and schedule',
-                normalizedName: 'lowercase string or null',
                 doseAsWritten: 'string or null',
                 routeAsWritten: 'string or null',
                 frequencyAsWritten: 'string or null',
@@ -488,6 +502,7 @@ async function structureClaims({
       medications: structured.claims.medications.map((claim, index) => ({
         ...claim,
         id: `${draftId}-med-${index + 1}`,
+        normalizedName: null,
       })),
       instructions: structured.claims.instructions.map((claim, index) => ({
         ...claim,
