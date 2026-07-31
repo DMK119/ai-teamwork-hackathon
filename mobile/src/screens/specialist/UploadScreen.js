@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { View, Text, Pressable, StyleSheet, ActivityIndicator, Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
-import { Audio } from 'expo-av';
+import { useAudioRecorder, useAudioRecorderState, RecordingPresets, AudioModule, setAudioModeAsync } from 'expo-audio';
 import { RoleBanner } from '../shared/SecurityComponents';
 import { uploadObservation } from '../../api/client';
 import { MOCK_USERS, DISCIPLINES } from '../../mock/mockData';
@@ -20,7 +20,8 @@ export default function UploadScreen({ route, navigation }) {
   const { residentId, residentName } = route.params;
   const [discipline, setDiscipline] = useState(DISCIPLINES[0]);
   const [busy, setBusy] = useState(false);
-  const [recording, setRecording] = useState(null);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorderState = useAudioRecorderState(audioRecorder);
 
   const submit = async ({ uri, name, mimeType, mediaType }) => {
     setBusy(true);
@@ -62,18 +63,16 @@ export default function UploadScreen({ route, navigation }) {
   };
 
   const startRecording = async () => {
-    const perm = await Audio.requestPermissionsAsync();
+    const perm = await AudioModule.requestRecordingPermissionsAsync();
     if (!perm.granted) return Alert.alert('Microphone permission needed');
-    await Audio.setAudioModeAsync({ allowsRecordingIOS: true, playsInSilentModeIOS: true });
-    const { recording: rec } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
-    setRecording(rec);
+    await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+    await audioRecorder.prepareToRecordAsync();
+    audioRecorder.record();
   };
 
   const stopRecording = async () => {
-    if (!recording) return;
-    await recording.stopAndUnloadAsync();
-    const uri = recording.getURI();
-    setRecording(null);
+    await audioRecorder.stop();
+    const uri = audioRecorder.uri;
     submit({ uri, name: 'voice-note.m4a', mimeType: 'audio/m4a', mediaType: 'audio' });
   };
 
@@ -115,12 +114,12 @@ export default function UploadScreen({ route, navigation }) {
             onPress={() => {
               if (type.key === 'photo') return handlePhoto();
               if (type.key === 'pdf' || type.key === 'docx') return handleDocument(type.key);
-              if (type.key === 'audio') return recording ? stopRecording() : startRecording();
+              if (type.key === 'audio') return recorderState.isRecording ? stopRecording() : startRecording();
             }}
           >
             <Text style={typography.subtitle}>{type.label}</Text>
             <Text style={typography.caption}>
-              {type.key === 'audio' && recording ? 'Recording… tap to stop' : type.hint}
+              {type.key === 'audio' && recorderState.isRecording ? 'Recording… tap to stop' : type.hint}
             </Text>
           </Pressable>
         ))}
