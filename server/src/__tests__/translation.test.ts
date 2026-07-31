@@ -93,6 +93,19 @@ const document: ConfirmedDocument = {
       },
     ],
   },
+  observations: [
+    {
+      id: 'claim-observation',
+      category: 'nutrition_weight',
+      textAsWritten: 'Weight recorded as 63.4 kg on 29 July 2026.',
+      valueAsWritten: '63.4',
+      unitAsWritten: 'kg',
+      observedDateAsWritten: '29 July 2026',
+      confidence: 'high',
+      sourcePage: 0,
+      sourceBlockIds: ['block-observation'],
+    },
+  ],
 };
 
 function safeNarratives(): TranslationNarratives {
@@ -116,6 +129,13 @@ function safeNarratives(): TranslationNarratives {
         claimId: 'claim-lab',
         explanation:
           'These details explain the test result listed in this document. They do not interpret what it means for your health.',
+      },
+    ],
+    observations: [
+      {
+        claimId: 'claim-observation',
+        explanation:
+          'This record lists a weight observation. Compare it with the original words shown here.',
       },
     ],
   };
@@ -161,6 +181,13 @@ describe('claim-anchored translation', () => {
         referenceRangeAsWritten: '4.0–6.0',
         collectionDateAsWritten: '30 June 2026',
       });
+      expect(translation.content.observations[0]).toMatchObject({
+        claimId: 'claim-observation',
+        originalWording: 'Weight recorded as 63.4 kg on 29 July 2026.',
+        valueAsWritten: '63.4',
+        unitAsWritten: 'kg',
+        observedDateAsWritten: '29 July 2026',
+      });
     }
     expect(english.readabilityGrade).toBeGreaterThanOrEqual(5.5);
     expect(english.readabilityGrade).toBeLessThanOrEqual(7.5);
@@ -179,6 +206,8 @@ describe('claim-anchored translation', () => {
       expect(protectedJson).not.toContain('500 mg');
       expect(protectedJson).not.toContain('15 July 2026');
       expect(protectedJson).not.toContain('7.2');
+      expect(protectedJson).not.toContain('63.4');
+      expect(protectedJson).not.toContain('29 July 2026');
       if (calls === 1) {
         return {
           ...safeNarratives(),

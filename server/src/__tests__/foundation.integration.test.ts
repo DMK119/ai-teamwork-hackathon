@@ -45,7 +45,7 @@ describe('Care Circle foundation', () => {
       service: 'care-circle-translator',
       fixtureMode: true,
       mistralConfigured: false,
-      schemaVersion: 4,
+      schemaVersion: 5,
     });
     expect(JSON.stringify(response.body)).not.toContain('apiKey');
   });

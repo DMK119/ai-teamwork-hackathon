@@ -149,6 +149,23 @@ export interface LabResultClaim extends SourceClaim {
   collectionDateAsWritten: string | null;
 }
 
+export type ObservationCategory =
+  | 'medication'
+  | 'nutrition_weight'
+  | 'mobility_falls'
+  | 'symptoms_general'
+  | 'tests_monitoring'
+  | 'appointments_referrals'
+  | 'care_instruction';
+
+export interface ObservationClaim extends SourceClaim {
+  category: ObservationCategory;
+  textAsWritten: string;
+  valueAsWritten: string | null;
+  unitAsWritten: string | null;
+  observedDateAsWritten: string | null;
+}
+
 export interface ClaimSet {
   medications: MedicationClaim[];
   instructions: CareInstructionClaim[];
@@ -173,6 +190,7 @@ export interface DocumentDraft extends DocumentMetadata {
   uncertainSpans: UncertainSpan[];
   provenance: Provenance[];
   proposedClaims: ClaimSet;
+  proposedObservations: ObservationClaim[];
   processingError: string | null;
   expiresAt: string;
   createdAt: string;
@@ -200,6 +218,7 @@ export interface ConfirmedDocument extends DocumentMetadata {
   createdAt: string;
   updatedAt: string;
   claims: ClaimSet;
+  observations: ObservationClaim[];
 }
 
 export interface DraftResponse {
@@ -244,6 +263,13 @@ export interface LabResultTranslation extends TranslationSource {
   collectionDateAsWritten: string | null;
 }
 
+export interface ObservationTranslation extends TranslationSource {
+  category: ObservationCategory;
+  valueAsWritten: string | null;
+  unitAsWritten: string | null;
+  observedDateAsWritten: string | null;
+}
+
 export interface TranslationContent {
   documentId: string;
   language: Language;
@@ -251,6 +277,7 @@ export interface TranslationContent {
   medications: MedicationTranslation[];
   instructions: InstructionTranslation[];
   labResults: LabResultTranslation[];
+  observations: ObservationTranslation[];
 }
 
 export interface TranslationRecord {
@@ -267,4 +294,34 @@ export interface TranslationRecord {
 
 export interface TranslationResponse {
   translation: TranslationRecord;
+}
+
+export interface CaseFileEntry {
+  id: string;
+  captureId: string;
+  entryType: 'medication' | 'instruction' | 'lab_result' | 'observation';
+  category: string;
+  originalWording: string;
+  valueAsWritten: string | null;
+  unitAsWritten: string | null;
+  observedDateAsWritten: string | null;
+  discipline: Discipline | null;
+  authorId: string;
+  authorDisplayName: string;
+  confirmedAt: string;
+  confidence: Confidence;
+  sourcePage: number | null;
+  sourceBlockIds: string[];
+  sourceStartSeconds: number | null;
+  sourceEndSeconds: number | null;
+}
+
+export interface ResidentCaseFile {
+  residentId: string;
+  refreshedAt: string | null;
+  entries: CaseFileEntry[];
+}
+
+export interface CaseFileResponse {
+  caseFile: ResidentCaseFile;
 }

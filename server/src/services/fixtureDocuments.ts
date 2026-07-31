@@ -6,6 +6,7 @@ import type {
   ClaimSet,
   Confidence,
   Provenance,
+  ObservationClaim,
   TranscriptSegment,
   UncertainSpan,
 } from '../contracts';
@@ -18,6 +19,7 @@ interface FixtureExtraction {
   provenance: Provenance[];
   uncertainSpans: UncertainSpan[];
   claims: ClaimSet;
+  observations?: ObservationClaim[];
   transcriptSegments?: TranscriptSegment[];
 }
 
@@ -233,7 +235,7 @@ const FIXTURES: readonly FixtureDefinition[] = [
   },
   {
     filename: 'handwritten-rounds-note.png',
-    createExtraction: () => ({
+    createExtraction: (draftId) => ({
       rawText:
         '31 July, 9:20 am\nWalked to dining room with frame.\nLeft knee sore after physio.\nRN to mention at afternoon handover.',
       extractionConfidence: 'high',
@@ -259,12 +261,47 @@ const FIXTURES: readonly FixtureDefinition[] = [
       ],
       uncertainSpans: [],
       claims: { medications: [], instructions: [], labResults: [] },
+      observations: [
+        {
+          id: `${draftId}-observation-1`,
+          category: 'mobility_falls',
+          textAsWritten: 'Walked to dining room with frame.',
+          valueAsWritten: null,
+          unitAsWritten: null,
+          observedDateAsWritten: '31 July, 9:20 am',
+          confidence: 'high',
+          sourcePage: 0,
+          sourceBlockIds: ['handwriting-observation-1'],
+        },
+        {
+          id: `${draftId}-observation-2`,
+          category: 'symptoms_general',
+          textAsWritten: 'Left knee sore after physio.',
+          valueAsWritten: null,
+          unitAsWritten: null,
+          observedDateAsWritten: '31 July, 9:20 am',
+          confidence: 'high',
+          sourcePage: 0,
+          sourceBlockIds: ['handwriting-observation-2'],
+        },
+        {
+          id: `${draftId}-observation-3`,
+          category: 'care_instruction',
+          textAsWritten: 'RN to mention at afternoon handover.',
+          valueAsWritten: null,
+          unitAsWritten: null,
+          observedDateAsWritten: '31 July, 9:20 am',
+          confidence: 'high',
+          sourcePage: 0,
+          sourceBlockIds: ['handwriting-follow-up'],
+        },
+      ],
       transcriptSegments: [],
     }),
   },
   {
     filename: 'uncertain-hydration-memo.wav',
-    createExtraction: () => ({
+    createExtraction: (draftId) => ({
       rawText: 'Resident ate half lunch and drank 20? mL water.',
       extractionConfidence: 'uncertain',
       provenance: [
@@ -285,6 +322,19 @@ const FIXTURES: readonly FixtureDefinition[] = [
         },
       ],
       claims: { medications: [], instructions: [], labResults: [] },
+      observations: [
+        {
+          id: `${draftId}-observation-1`,
+          category: 'nutrition_weight',
+          textAsWritten: 'Resident ate half lunch and drank 20? mL water.',
+          valueAsWritten: '20?',
+          unitAsWritten: 'mL',
+          observedDateAsWritten: null,
+          confidence: 'uncertain',
+          sourcePage: null,
+          sourceBlockIds: ['transcript-segment-1'],
+        },
+      ],
       transcriptSegments: [
         {
           id: 'transcript-segment-1',

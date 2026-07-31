@@ -1,10 +1,11 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
 
-import { ResidentSchema } from '../contracts';
+import { DisciplineSchema, ResidentSchema } from '../contracts';
 import { requireDemoActor, requireResidentAccess } from '../http/demoAccess';
 import { sendApiError } from '../http/errors';
 import { getConfirmedDocuments } from './documents';
+import { buildResidentCaseFile } from '../services/caseFile';
 
 interface ResidentRow {
   id: string;
@@ -132,6 +133,27 @@ export function createResidentsRouter(database: DatabaseSync): Router {
       )
       .all(request.params.residentId);
     response.json({ activity });
+  });
+
+  router.get('/:residentId/case-file', (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
+    if (!requireResidentAccess(database, actor.id, request.params.residentId, response)) return;
+    const parsedDiscipline = DisciplineSchema.optional().safeParse(request.query.discipline);
+    if (!parsedDiscipline.success) {
+      return sendApiError(response, {
+        status: 400,
+        code: 'INVALID_DISCIPLINE_FILTER',
+        message: 'Choose a supported care discipline.',
+      });
+    }
+    response.json({
+      caseFile: buildResidentCaseFile(
+        database,
+        request.params.residentId,
+        parsedDiscipline.data
+      ),
+    });
   });
 
   router.get('/:residentId/documents', (request, response) => {

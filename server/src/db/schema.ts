@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS schema_metadata (
@@ -85,6 +85,7 @@ export const SCHEMA_STATEMENTS = [
     uncertain_spans_json TEXT NOT NULL DEFAULT '[]',
     provenance_json TEXT NOT NULL DEFAULT '[]',
     proposed_claims_json TEXT NOT NULL DEFAULT '{"medications":[],"instructions":[],"labResults":[]}',
+    proposed_observations_json TEXT NOT NULL DEFAULT '[]',
     processing_error TEXT,
     expires_at TEXT NOT NULL,
     created_at TEXT NOT NULL,
@@ -179,6 +180,26 @@ export const SCHEMA_STATEMENTS = [
     source_page INTEGER,
     source_block_ids_json TEXT NOT NULL DEFAULT '[]'
   )`,
+  `CREATE TABLE IF NOT EXISTS observation_claims (
+    id TEXT PRIMARY KEY,
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    category TEXT NOT NULL CHECK (category IN (
+      'medication',
+      'nutrition_weight',
+      'mobility_falls',
+      'symptoms_general',
+      'tests_monitoring',
+      'appointments_referrals',
+      'care_instruction'
+    )),
+    text_as_written TEXT NOT NULL,
+    value_as_written TEXT,
+    unit_as_written TEXT,
+    observed_date_as_written TEXT,
+    confidence TEXT NOT NULL CHECK (confidence IN ('high', 'medium', 'low', 'uncertain')),
+    source_page INTEGER,
+    source_block_ids_json TEXT NOT NULL DEFAULT '[]'
+  )`,
   `CREATE TABLE IF NOT EXISTS translations (
     id TEXT PRIMARY KEY,
     document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -250,6 +271,7 @@ export const SCHEMA_STATEMENTS = [
   'CREATE INDEX IF NOT EXISTS idx_medication_claims_normalized_name ON medication_claims(normalized_name)',
   'CREATE INDEX IF NOT EXISTS idx_instructions_document_due_date ON care_instruction_claims(document_id, due_date_iso)',
   'CREATE INDEX IF NOT EXISTS idx_lab_results_document ON lab_result_claims(document_id)',
+  'CREATE INDEX IF NOT EXISTS idx_observations_document_category ON observation_claims(document_id, category)',
   'CREATE INDEX IF NOT EXISTS idx_reconciliation_runs_resident_created ON reconciliation_runs(resident_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_reconciliation_flags_run ON reconciliation_flags(run_id)',
   `CREATE INDEX IF NOT EXISTS idx_reconciliation_flags_resident_open
@@ -265,6 +287,7 @@ export const DROP_SCHEMA_STATEMENTS = [
   'DROP TABLE IF EXISTS interaction_rules',
   'DROP TABLE IF EXISTS translations',
   'DROP TABLE IF EXISTS lab_result_claims',
+  'DROP TABLE IF EXISTS observation_claims',
   'DROP TABLE IF EXISTS care_instruction_claims',
   'DROP TABLE IF EXISTS medication_claims',
   'DROP TABLE IF EXISTS documents',

@@ -5,6 +5,7 @@ import type {
   ApiErrorResponse,
   CaptureContext,
   CaptureKind,
+  CaseFileResponse,
   ClaimSet,
   ConfirmedDocument,
   DemoActor,
@@ -14,11 +15,13 @@ import type {
   DocumentsResponse,
   DraftResponse,
   Language,
+  ObservationClaim,
   Resident,
   ResidentResponse,
   ResidentsResponse,
   TranslationRecord,
   TranslationResponse,
+  ResidentCaseFile,
 } from '../types';
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:4000';
@@ -62,6 +65,17 @@ export async function fetchDocuments(
     actorConfig(actorId)
   );
   return data.documents;
+}
+
+export async function fetchCaseFile(
+  residentId: string,
+  actorId: string
+): Promise<ResidentCaseFile> {
+  const { data } = await api.get<CaseFileResponse>(
+    `/api/residents/${residentId}/case-file`,
+    actorConfig(actorId)
+  );
+  return data.caseFile;
 }
 
 export async function fetchDocument(
@@ -146,6 +160,7 @@ export async function confirmDraft({
   correctedRawText,
   metadata,
   claims,
+  observations,
   resolvedUncertainties,
 }: {
   draftId: string;
@@ -153,11 +168,12 @@ export async function confirmDraft({
   correctedRawText: string;
   metadata: DocumentMetadata;
   claims: ClaimSet;
+  observations: ObservationClaim[];
   resolvedUncertainties: Array<{ fieldPath: string; correctedValue: string }>;
 }): Promise<ConfirmedDocument> {
   const { data } = await api.post<DocumentResponse>(
     `/api/captures/drafts/${draftId}/confirm`,
-    { correctedRawText, metadata, claims, resolvedUncertainties },
+    { correctedRawText, metadata, claims, observations, resolvedUncertainties },
     actorConfig(actorId)
   );
   return data.document;

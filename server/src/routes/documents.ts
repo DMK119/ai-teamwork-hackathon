@@ -14,6 +14,7 @@ import {
   DocumentDraftSchema,
   DocumentMetadataSchema,
   IngestDocumentFieldsSchema,
+  ObservationClaimSchema,
   ProvenanceSchema,
   TranslationContentSchema,
   TranslationRecordSchema,
@@ -23,6 +24,7 @@ import {
   type ClaimSet,
   type ConfirmedDocument,
   type DocumentDraft,
+  type ObservationClaim,
   type TranslationRecord,
 } from '../contracts';
 import { requireDemoActor, requireResidentAccess } from '../http/demoAccess';
@@ -63,6 +65,7 @@ interface DocumentDraftRow {
   uncertain_spans_json: string;
   provenance_json: string;
   proposed_claims_json: string;
+  proposed_observations_json: string;
   processing_error: string | null;
   expires_at: string;
   created_at: string;
@@ -113,6 +116,7 @@ const DRAFT_SELECT = `
     specialty_as_written, document_date_as_written, original_filename,
     mime_type, source_file_url, raw_text, extraction_confidence,
     uncertain_spans_json, provenance_json, proposed_claims_json,
+    proposed_observations_json,
     processing_error, expires_at, created_at, updated_at
   FROM document_drafts
 `;
@@ -158,6 +162,10 @@ function mapDraft(row: DocumentDraftRow): DocumentDraft {
     uncertainSpans: parseJson(row.uncertain_spans_json, z.array(UncertainSpanSchema)),
     provenance: parseJson(row.provenance_json, z.array(ProvenanceSchema)),
     proposedClaims: parseJson(row.proposed_claims_json, ClaimSetSchema),
+    proposedObservations: parseJson(
+      row.proposed_observations_json,
+      z.array(ObservationClaimSchema)
+    ),
     processingError: row.processing_error,
     expiresAt: row.expires_at,
     createdAt: row.created_at,
@@ -244,6 +252,33 @@ function loadClaims(database: DatabaseSync, documentId: string): ClaimSet {
   return ClaimSetSchema.parse({ medications, instructions, labResults });
 }
 
+function loadObservations(database: DatabaseSync, documentId: string): ObservationClaim[] {
+  return (
+    database
+      .prepare(
+        `SELECT
+          id,
+          category,
+          text_as_written AS textAsWritten,
+          value_as_written AS valueAsWritten,
+          unit_as_written AS unitAsWritten,
+          observed_date_as_written AS observedDateAsWritten,
+          confidence,
+          source_page AS sourcePage,
+          source_block_ids_json AS sourceBlockIdsJson
+         FROM observation_claims
+         WHERE document_id = ?
+         ORDER BY id`
+      )
+      .all(documentId) as Array<Record<string, unknown> & { sourceBlockIdsJson: string }>
+  ).map(({ sourceBlockIdsJson, ...claim }) =>
+    ObservationClaimSchema.parse({
+      ...claim,
+      sourceBlockIds: JSON.parse(sourceBlockIdsJson),
+    })
+  );
+}
+
 function mapDocument(database: DatabaseSync, row: DocumentRow): ConfirmedDocument {
   return ConfirmedDocumentSchema.parse({
     id: row.id,
@@ -273,6 +308,7 @@ function mapDocument(database: DatabaseSync, row: DocumentRow): ConfirmedDocumen
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     claims: loadClaims(database, row.id),
+    observations: loadObservations(database, row.id),
   });
 }
 
@@ -342,9 +378,9 @@ function nullableText(value: unknown): unknown {
   return typeof value === 'string' && value.trim() === '' ? null : value ?? null;
 }
 
-function claimValueAtPath(claims: ClaimSet, fieldPath: string): unknown {
+function valueAtPath(root: Record<string, unknown>, fieldPath: string): unknown {
   const segments = fieldPath.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
-  let value: unknown = claims;
+  let value: unknown = root;
   for (const segment of segments) {
     if (value === null || typeof value !== 'object') return undefined;
     value = (value as Record<string, unknown>)[segment];
@@ -356,6 +392,7 @@ function validateResolvedUncertainties(
   draft: DocumentDraft,
   correctedRawText: string,
   claims: ClaimSet,
+  observations: ObservationClaim[],
   resolutions: Array<{ fieldPath: string; correctedValue: string }>
 ): boolean {
   return draft.uncertainSpans
@@ -366,7 +403,7 @@ function validateResolvedUncertainties(
       const currentValue =
         span.fieldPath === 'rawText'
           ? correctedRawText
-          : claimValueAtPath(claims, span.fieldPath);
+          : valueAtPath({ ...claims, observations }, span.fieldPath);
       return (
         currentValue === resolution.correctedValue &&
         resolution.correctedValue !== span.textAsRead &&
@@ -446,6 +483,34 @@ function insertClaims(database: DatabaseSync, documentId: string, claims: ClaimS
       claim.confidence,
       claim.sourcePage,
       JSON.stringify(claim.sourceBlockIds)
+    );
+  }
+}
+
+function insertObservations(
+  database: DatabaseSync,
+  documentId: string,
+  observations: ObservationClaim[]
+): void {
+  const insert = database.prepare(
+    `INSERT INTO observation_claims (
+      id, document_id, category, text_as_written, value_as_written,
+      unit_as_written, observed_date_as_written, confidence,
+      source_page, source_block_ids_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  for (const observation of observations) {
+    insert.run(
+      observation.id,
+      documentId,
+      observation.category,
+      observation.textAsWritten,
+      observation.valueAsWritten,
+      observation.unitAsWritten,
+      observation.observedDateAsWritten,
+      observation.confidence,
+      observation.sourcePage,
+      JSON.stringify(observation.sourceBlockIds)
     );
   }
 }
@@ -630,6 +695,7 @@ export function createDocumentsRouter(
                  provenance_json = ?,
                  transcript_segments_json = ?,
                  proposed_claims_json = ?,
+                 proposed_observations_json = ?,
                  processing_error = NULL,
                  updated_at = ?
              WHERE id = ?`
@@ -641,6 +707,7 @@ export function createDocumentsRouter(
             JSON.stringify(processed.provenance),
             JSON.stringify(processed.transcriptSegments),
             JSON.stringify(processed.claims),
+            JSON.stringify(processed.observations),
             now().toISOString(),
             draftId
           );
@@ -748,6 +815,7 @@ export function createDocumentsRouter(
     const parsedBody = ConfirmDraftRequestSchema.safeParse({
       ...request.body,
       correctedRawText: request.body.correctedRawText ?? draft.rawText,
+      observations: request.body.observations ?? draft.proposedObservations,
     });
     if (!parsedBody.success) {
       return sendApiError(response, {
@@ -761,6 +829,7 @@ export function createDocumentsRouter(
         draft,
         parsedBody.data.correctedRawText,
         parsedBody.data.claims,
+        parsedBody.data.observations,
         parsedBody.data.resolvedUncertainties
       )
     ) {
@@ -818,6 +887,23 @@ export function createDocumentsRouter(
           timestamp
         );
       insertClaims(database, documentId, parsedBody.data.claims);
+      const correctedTranscript = draft.uncertainSpans.some(
+        (span) => span.fieldPath === 'rawText'
+      );
+      insertObservations(
+        database,
+        documentId,
+        parsedBody.data.observations.map((observation) =>
+          correctedTranscript && observation.textAsWritten === draft.rawText
+            ? {
+                ...observation,
+                textAsWritten: parsedBody.data.correctedRawText,
+                valueAsWritten: null,
+                confidence: 'high',
+              }
+            : observation
+        )
+      );
       database
         .prepare(
           `INSERT INTO activity_log (id, resident_id, actor_id, action, target_id, created_at)

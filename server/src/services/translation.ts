@@ -22,6 +22,7 @@ export interface TranslationGeneratorInput {
     medications: string[];
     instructions: string[];
     labResults: string[];
+    observations: string[];
   };
 }
 
@@ -40,7 +41,7 @@ export class TranslationGenerationError extends Error {}
 const RESPONSE_JSON_SCHEMA = {
   type: 'object',
   additionalProperties: false,
-  required: ['medications', 'instructions', 'labResults'],
+  required: ['medications', 'instructions', 'labResults', 'observations'],
   properties: {
     medications: {
       type: 'array',
@@ -67,6 +68,18 @@ const RESPONSE_JSON_SCHEMA = {
       },
     },
     labResults: {
+      type: 'array',
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['claimId', 'explanation'],
+        properties: {
+          claimId: { type: 'string' },
+          explanation: { type: 'string' },
+        },
+      },
+    },
+    observations: {
       type: 'array',
       items: {
         type: 'object',
@@ -128,6 +141,11 @@ function createProtectedSource(document: ConfirmedDocument): {
     add(`[[L${index}_RANGE]]`, claim.referenceRangeAsWritten);
     add(`[[L${index}_DATE]]`, claim.collectionDateAsWritten);
   });
+  document.observations.forEach((claim, index) => {
+    add(`[[O${index}_VALUE]]`, claim.valueAsWritten);
+    add(`[[O${index}_UNIT]]`, claim.unitAsWritten);
+    add(`[[O${index}_DATE]]`, claim.observedDateAsWritten);
+  });
 
   const replaceProtectedValues = (value: unknown): unknown => {
     if (typeof value === 'string') {
@@ -160,6 +178,7 @@ function createProtectedSource(document: ConfirmedDocument): {
         instructions: document.claims.instructions,
         labResults: document.claims.labResults,
       },
+      observations: document.observations,
     }),
   };
 }
@@ -213,6 +232,11 @@ function validateNarratives({
     document.claims.labResults.map((claim) => claim.id),
     narratives.labResults
   );
+  assertExactReferences(
+    'Observation translation',
+    document.observations.map((claim) => claim.id),
+    narratives.observations
+  );
 
   const allowedTokens = new Set(replacements.keys());
   const protectedValues = Array.from(replacements.values());
@@ -220,6 +244,7 @@ function validateNarratives({
     ...narratives.medications,
     ...narratives.instructions,
     ...narratives.labResults,
+    ...narratives.observations,
   ]) {
     if (PROHIBITED_OUTPUT.some((pattern) => pattern.test(item.explanation))) {
       throw new TranslationGenerationError('Translation added medical advice or a diagnosis.');
@@ -312,6 +337,18 @@ function fixtureNarratives(
             : `This summary explains the laboratory result in this document${value ? ` as ${value}${unit ? ` ${unit}` : ''}` : ''}. It does not say what the result means for your health.`,
       };
     }),
+    observations: document.observations.map((claim) => {
+      const value = tokenFor(claim.valueAsWritten);
+      const unit = tokenFor(claim.unitAsWritten);
+      const date = tokenFor(claim.observedDateAsWritten);
+      return {
+        claimId: claim.id,
+        explanation:
+          language === 'zh-CN'
+            ? `这份记录描述了一项照护观察。${value ? `记录的数值是 ${value}${unit ? ` ${unit}` : ''}。` : ''}${date ? `记录的日期是 ${date}。` : ''}请对照旁边的原始文字。`
+            : `This record describes a care observation. ${value ? `The recorded value is ${value}${unit ? ` ${unit}` : ''}. ` : ''}${date ? `The recorded date is ${date}. ` : ''}Compare it with the original words shown here.`,
+      };
+    }),
   });
 }
 
@@ -334,6 +371,9 @@ function assembleTranslation({
   );
   const labNarratives = new Map(
     narratives.labResults.map((item) => [item.claimId, item.explanation])
+  );
+  const observationNarratives = new Map(
+    narratives.observations.map((item) => [item.claimId, item.explanation])
   );
 
   return TranslationContentSchema.parse({
@@ -394,6 +434,20 @@ function assembleTranslation({
       referenceRangeAsWritten: claim.referenceRangeAsWritten,
       collectionDateAsWritten: claim.collectionDateAsWritten,
       explanation: interpolateProtectedTokens(labNarratives.get(claim.id)!, replacements),
+      sourcePage: claim.sourcePage,
+      sourceBlockIds: claim.sourceBlockIds,
+    })),
+    observations: document.observations.map((claim) => ({
+      claimId: claim.id,
+      originalWording: claim.textAsWritten,
+      category: claim.category,
+      valueAsWritten: claim.valueAsWritten,
+      unitAsWritten: claim.unitAsWritten,
+      observedDateAsWritten: claim.observedDateAsWritten,
+      explanation: interpolateProtectedTokens(
+        observationNarratives.get(claim.id)!,
+        replacements
+      ),
       sourcePage: claim.sourcePage,
       sourceBlockIds: claim.sourceBlockIds,
     })),
@@ -473,6 +527,7 @@ export async function generateTranslation({
       medications: document.claims.medications.map((claim) => claim.id),
       instructions: document.claims.instructions.map((claim) => claim.id),
       labResults: document.claims.labResults.map((claim) => claim.id),
+      observations: document.observations.map((claim) => claim.id),
     },
   };
 
@@ -507,6 +562,7 @@ export async function generateTranslation({
           ...content.medications,
           ...content.instructions,
           ...content.labResults,
+          ...content.observations,
         ]
           .map((item) => item.explanation)
           .join(' ')

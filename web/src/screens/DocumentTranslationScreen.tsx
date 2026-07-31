@@ -28,6 +28,10 @@ function languageName(language: Language): string {
   return language === 'zh-CN' ? '简体中文' : 'English';
 }
 
+function observationLabel(category: string): string {
+  return category.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 function SourcePair({
   label,
   originalWording,
@@ -66,7 +70,8 @@ function SourcePair({
         </View>
       </View>
       <Text style={styles.sourceReference}>
-        Source claim {claimId} · page {(sourcePage ?? 0) + 1}
+        Source claim {claimId}
+        {sourcePage !== null ? ` · page ${sourcePage + 1}` : ''}
         {sourceBlockIds.length > 0 ? ` · ${sourceBlockIds.join(', ')}` : ''}
       </Text>
     </View>
@@ -272,6 +277,21 @@ export default function DocumentTranslationScreen({
                         ? `Reference range: ${item.referenceRangeAsWritten}`
                         : null,
                       item.collectionDateAsWritten,
+                    ].filter((value): value is string => Boolean(value))}
+                    sourceBlockIds={item.sourceBlockIds}
+                    sourcePage={item.sourcePage}
+                  />
+                ))}
+                {translation.content.observations.map((item, index) => (
+                  <SourcePair
+                    claimId={item.claimId}
+                    explanation={item.explanation}
+                    key={item.claimId}
+                    label={`${observationLabel(item.category)} observation ${index + 1}`}
+                    originalWording={item.originalWording}
+                    preservedDetails={[
+                      [item.valueAsWritten, item.unitAsWritten].filter(Boolean).join(' '),
+                      item.observedDateAsWritten,
                     ].filter((value): value is string => Boolean(value))}
                     sourceBlockIds={item.sourceBlockIds}
                     sourcePage={item.sourcePage}

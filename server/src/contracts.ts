@@ -42,6 +42,15 @@ export const InstructionCategorySchema = z.enum([
   'other',
 ]);
 export const InstructionStateSchema = z.enum(['planned', 'completed', 'cancelled', 'unclear']);
+export const ObservationCategorySchema = z.enum([
+  'medication',
+  'nutrition_weight',
+  'mobility_falls',
+  'symptoms_general',
+  'tests_monitoring',
+  'appointments_referrals',
+  'care_instruction',
+]);
 export const ReconciliationFlagTypeSchema = z.enum([
   'different_dose',
   'different_frequency',
@@ -146,6 +155,18 @@ export const LabResultClaimSchema = z
   })
   .strict();
 
+export const ObservationClaimSchema = z
+  .object({
+    id: z.string().min(1),
+    category: ObservationCategorySchema,
+    textAsWritten: z.string().min(1),
+    valueAsWritten: z.string().nullable(),
+    unitAsWritten: z.string().nullable(),
+    observedDateAsWritten: z.string().nullable(),
+    ...SourceFields,
+  })
+  .strict();
+
 export const ClaimSetSchema = z
   .object({
     medications: z.array(MedicationClaimSchema),
@@ -207,6 +228,7 @@ export const DocumentDraftSchema = DocumentMetadataSchema.extend({
   uncertainSpans: z.array(UncertainSpanSchema),
   provenance: z.array(ProvenanceSchema),
   proposedClaims: ClaimSetSchema,
+  proposedObservations: z.array(ObservationClaimSchema),
   processingError: z.string().nullable(),
   expiresAt: z.string().datetime(),
   createdAt: z.string().datetime(),
@@ -225,6 +247,7 @@ export const ConfirmDraftRequestSchema = z
     correctedRawText: z.string().trim().min(1).max(50_000),
     metadata: DocumentMetadataSchema,
     claims: ClaimSetSchema,
+    observations: z.array(ObservationClaimSchema),
     resolvedUncertainties: z.array(ResolvedUncertaintySchema),
   })
   .strict();
@@ -250,6 +273,7 @@ export const ConfirmedDocumentSchema = DocumentMetadataSchema.extend({
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
   claims: ClaimSetSchema,
+  observations: z.array(ObservationClaimSchema),
 }).strict();
 
 export const TranslationRequestSchema = z
@@ -270,6 +294,7 @@ export const TranslationNarrativesSchema = z
     medications: z.array(TranslationNarrativeSchema),
     instructions: z.array(TranslationNarrativeSchema),
     labResults: z.array(TranslationNarrativeSchema),
+    observations: z.array(TranslationNarrativeSchema).default([]),
   })
   .strict();
 
@@ -318,6 +343,19 @@ export const LabResultTranslationSchema = z
   })
   .strict();
 
+export const ObservationTranslationSchema = z
+  .object({
+    claimId: z.string().min(1),
+    originalWording: z.string().min(1),
+    category: ObservationCategorySchema,
+    valueAsWritten: z.string().nullable(),
+    unitAsWritten: z.string().nullable(),
+    observedDateAsWritten: z.string().nullable(),
+    explanation: z.string().min(1),
+    ...TranslationSourceFields,
+  })
+  .strict();
+
 export const TranslationContentSchema = z
   .object({
     documentId: z.string().min(1),
@@ -326,6 +364,7 @@ export const TranslationContentSchema = z
     medications: z.array(MedicationTranslationSchema),
     instructions: z.array(InstructionTranslationSchema),
     labResults: z.array(LabResultTranslationSchema),
+    observations: z.array(ObservationTranslationSchema),
   })
   .strict();
 
@@ -456,6 +495,36 @@ export const ResidentSchema = z
   })
   .strict();
 
+export const CaseFileEntrySchema = z
+  .object({
+    id: z.string().min(1),
+    captureId: z.string().min(1),
+    entryType: z.enum(['medication', 'instruction', 'lab_result', 'observation']),
+    category: z.string().min(1),
+    originalWording: z.string().min(1),
+    valueAsWritten: z.string().nullable(),
+    unitAsWritten: z.string().nullable(),
+    observedDateAsWritten: z.string().nullable(),
+    discipline: DisciplineSchema.nullable(),
+    authorId: z.string().min(1),
+    authorDisplayName: z.string().min(1),
+    confirmedAt: z.string().datetime(),
+    confidence: ConfidenceSchema,
+    sourcePage: z.number().int().nonnegative().nullable(),
+    sourceBlockIds: z.array(z.string()),
+    sourceStartSeconds: z.number().nonnegative().nullable(),
+    sourceEndSeconds: z.number().positive().nullable(),
+  })
+  .strict();
+
+export const ResidentCaseFileSchema = z
+  .object({
+    residentId: z.string().min(1),
+    refreshedAt: z.string().datetime().nullable(),
+    entries: z.array(CaseFileEntrySchema),
+  })
+  .strict();
+
 export const ApiErrorSchema = z
   .object({
     error: z
@@ -482,9 +551,13 @@ export type UncertainSpan = z.infer<typeof UncertainSpanSchema>;
 export type MedicationClaim = z.infer<typeof MedicationClaimSchema>;
 export type CareInstructionClaim = z.infer<typeof CareInstructionClaimSchema>;
 export type LabResultClaim = z.infer<typeof LabResultClaimSchema>;
+export type ObservationCategory = z.infer<typeof ObservationCategorySchema>;
+export type ObservationClaim = z.infer<typeof ObservationClaimSchema>;
 export type ClaimSet = z.infer<typeof ClaimSetSchema>;
 export type DemoActor = z.infer<typeof DemoActorSchema>;
 export type Resident = z.infer<typeof ResidentSchema>;
+export type CaseFileEntry = z.infer<typeof CaseFileEntrySchema>;
+export type ResidentCaseFile = z.infer<typeof ResidentCaseFileSchema>;
 export type DocumentMetadata = z.infer<typeof DocumentMetadataSchema>;
 export type IngestDocumentFields = z.infer<typeof IngestDocumentFieldsSchema>;
 export type DocumentDraft = z.infer<typeof DocumentDraftSchema>;

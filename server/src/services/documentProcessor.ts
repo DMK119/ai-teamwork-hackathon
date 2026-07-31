@@ -10,6 +10,8 @@ import {
   type ClaimSet,
   type Confidence,
   type DocumentType,
+  ObservationClaimSchema,
+  type ObservationClaim,
   type Provenance,
   type TranscriptSegment,
   type UncertainSpan,
@@ -24,6 +26,7 @@ interface ProcessedDocument {
   provenance: Provenance[];
   uncertainSpans: UncertainSpan[];
   claims: ClaimSet;
+  observations: ObservationClaim[];
   transcriptSegments: TranscriptSegment[];
 }
 
@@ -61,6 +64,7 @@ const OcrResponseSchema = z
 const StructuredExtractionSchema = z
   .object({
     claims: ClaimSetSchema,
+    observations: z.array(ObservationClaimSchema).default([]),
     uncertainSpans: z.array(UncertainSpanSchema),
   })
   .strict();
@@ -306,7 +310,7 @@ async function structureClaims({
   documentType: DocumentType;
   rawText: string;
   provenance: Provenance[];
-}): Promise<Pick<ProcessedDocument, 'claims' | 'uncertainSpans'>> {
+}): Promise<Pick<ProcessedDocument, 'claims' | 'observations' | 'uncertainSpans'>> {
   const response = await client.post('/v1/chat/completions', {
     model: config.models.text,
     response_format: { type: 'json_object' },
@@ -369,6 +373,20 @@ async function structureClaims({
                 sourceBlockIds: ['string'],
               },
             ],
+            observations: [
+              {
+                id: 'string',
+                category:
+                  'medication | nutrition_weight | mobility_falls | symptoms_general | tests_monitoring | appointments_referrals | care_instruction',
+                textAsWritten: 'verbatim source wording',
+                valueAsWritten: 'string or null',
+                unitAsWritten: 'string or null',
+                observedDateAsWritten: 'string or null',
+                confidence: 'high | medium | low | uncertain',
+                sourcePage: 'integer or null',
+                sourceBlockIds: ['string'],
+              },
+            ],
           },
           requiredUncertainSpanShape: [
             {
@@ -407,6 +425,7 @@ async function structureClaims({
     ...structured.claims.medications,
     ...structured.claims.instructions,
     ...structured.claims.labResults,
+    ...structured.observations,
   ].flatMap((claim) => claim.sourceBlockIds);
   if (sourceIds.some((sourceId) => !knownBlockIds.has(sourceId))) {
     throw new DocumentProcessingError('Structured extraction referenced an unknown source block.');
@@ -428,6 +447,10 @@ async function structureClaims({
         id: `${draftId}-lab-${index + 1}`,
       })),
     }),
+    observations: structured.observations.map((claim, index) => ({
+      ...claim,
+      id: `${draftId}-observation-${index + 1}`,
+    })),
   };
 }
 
@@ -470,13 +493,32 @@ export async function processDocument({
       ],
       uncertainSpans: [],
       claims: { medications: [], instructions: [], labResults: [] },
+      observations: [
+        {
+          id: `${draftId}-observation-1`,
+          category: 'symptoms_general',
+          textAsWritten: typedText.trim(),
+          valueAsWritten: null,
+          unitAsWritten: null,
+          observedDateAsWritten: null,
+          confidence: 'high',
+          sourcePage: null,
+          sourceBlockIds: ['typed-observation-1'],
+        },
+      ],
       transcriptSegments: [],
     };
   }
 
   if (config.fixtureMode) {
     const fixture = findFixtureDocument(buffer, draftId);
-    if (fixture) return { ...fixture, transcriptSegments: fixture.transcriptSegments ?? [] };
+    if (fixture) {
+      return {
+        ...fixture,
+        observations: fixture.observations ?? [],
+        transcriptSegments: fixture.transcriptSegments ?? [],
+      };
+    }
     throw new DocumentProcessingError(
       'This file is not one of the approved synthetic fixtures. Retry with live processing enabled.'
     );

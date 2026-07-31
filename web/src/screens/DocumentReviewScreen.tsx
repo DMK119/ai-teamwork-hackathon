@@ -25,6 +25,7 @@ import type {
   DocumentDraft,
   DocumentMetadata,
   MedicationClaim,
+  ObservationClaim,
 } from '../types';
 
 function editable(value: string | null): string {
@@ -35,9 +36,9 @@ function nullable(value: string): string | null {
   return value.trim() || null;
 }
 
-function valueAtPath(claims: ClaimSet, fieldPath: string): unknown {
+function valueAtPath(root: Record<string, unknown>, fieldPath: string): unknown {
   const segments = fieldPath.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
-  let value: unknown = claims;
+  let value: unknown = root;
   for (const segment of segments) {
     if (value === null || typeof value !== 'object') return undefined;
     value = (value as Record<string, unknown>)[segment];
@@ -60,6 +61,7 @@ export default function DocumentReviewScreen({
   const [metadata, setMetadata] = useState<DocumentMetadata | null>(null);
   const [claims, setClaims] = useState<ClaimSet | null>(null);
   const [rawText, setRawText] = useState('');
+  const [observations, setObservations] = useState<ObservationClaim[]>([]);
   const [loadingError, setLoadingError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -76,6 +78,7 @@ export default function DocumentReviewScreen({
         });
         setClaims(loadedDraft.proposedClaims);
         setRawText(loadedDraft.rawText);
+        setObservations(loadedDraft.proposedObservations);
       })
       .catch((error) =>
         setLoadingError(apiErrorMessage(error, 'This draft could not be opened.'))
@@ -86,7 +89,9 @@ export default function DocumentReviewScreen({
     if (!draft || !claims) return [];
     return draft.uncertainSpans.filter((span) => {
       const currentValue =
-        span.fieldPath === 'rawText' ? rawText : valueAtPath(claims, span.fieldPath);
+        span.fieldPath === 'rawText'
+          ? rawText
+          : valueAtPath({ ...claims, observations }, span.fieldPath);
       return (
         typeof currentValue !== 'string' ||
         currentValue === span.textAsRead ||
@@ -94,7 +99,7 @@ export default function DocumentReviewScreen({
         currentValue.trim() === ''
       );
     });
-  }, [claims, draft, rawText]);
+  }, [claims, draft, observations, rawText]);
 
   const updateMedication = (index: number, changes: Partial<MedicationClaim>) => {
     setClaims((current) =>
@@ -132,12 +137,13 @@ export default function DocumentReviewScreen({
         correctedRawText: rawText,
         metadata,
         claims,
+        observations,
         resolvedUncertainties: draft.uncertainSpans.map((span) => ({
           fieldPath: span.fieldPath,
           correctedValue:
             span.fieldPath === 'rawText'
               ? rawText
-              : String(valueAtPath(claims, span.fieldPath)),
+              : String(valueAtPath({ ...claims, observations }, span.fieldPath)),
         })),
       });
       onFinished();
@@ -347,6 +353,62 @@ export default function DocumentReviewScreen({
                   />
                   <Text style={styles.sourceReference}>
                     Source: page {(claim.sourcePage ?? 0) + 1} · {claim.sourceBlockIds.join(', ')}
+                  </Text>
+                </View>
+              ))}
+
+              {observations.map((observation, index) => (
+                <View key={observation.id} style={styles.claimCard}>
+                  <Text style={styles.sectionLabel}>OBSERVATION {index + 1}</Text>
+                  <Text style={styles.categoryLabel}>
+                    {observation.category.replaceAll('_', ' ')}
+                  </Text>
+                  <Text style={styles.label}>Wording as captured</Text>
+                  <TextInput
+                    accessibilityLabel={`Observation ${index + 1} wording`}
+                    multiline
+                    onChangeText={(value) =>
+                      setObservations((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index ? { ...item, textAsWritten: value } : item
+                        )
+                      )
+                    }
+                    style={[styles.input, styles.multilineInput]}
+                    value={observation.textAsWritten}
+                  />
+                  <Text style={styles.label}>Value as written</Text>
+                  <TextInput
+                    accessibilityLabel={`Observation ${index + 1} value`}
+                    onChangeText={(value) =>
+                      setObservations((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { ...item, valueAsWritten: nullable(value) }
+                            : item
+                        )
+                      )
+                    }
+                    style={styles.input}
+                    value={editable(observation.valueAsWritten)}
+                  />
+                  <Text style={styles.label}>Unit as written</Text>
+                  <TextInput
+                    accessibilityLabel={`Observation ${index + 1} unit`}
+                    onChangeText={(value) =>
+                      setObservations((current) =>
+                        current.map((item, itemIndex) =>
+                          itemIndex === index
+                            ? { ...item, unitAsWritten: nullable(value) }
+                            : item
+                        )
+                      )
+                    }
+                    style={styles.input}
+                    value={editable(observation.unitAsWritten)}
+                  />
+                  <Text style={styles.sourceReference}>
+                    Source: {observation.sourceBlockIds.join(', ')}
                   </Text>
                 </View>
               ))}
@@ -586,6 +648,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.8,
     marginBottom: spacing.sm,
+  },
+  categoryLabel: {
+    ...typography.caption,
+    color: colors.muted,
+    fontWeight: '800',
+    textTransform: 'capitalize',
   },
   sourceName: { ...typography.subtitle, marginBottom: spacing.md },
   sourceImage: {

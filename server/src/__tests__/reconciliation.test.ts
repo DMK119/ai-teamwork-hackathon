@@ -110,6 +110,7 @@ function document(
     createdAt: '2026-07-31T10:00:00.000Z',
     updatedAt: '2026-07-31T10:00:00.000Z',
     claims: { medications, instructions, labResults: [] },
+    observations: [],
   };
 }
 

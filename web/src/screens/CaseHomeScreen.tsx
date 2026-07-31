@@ -2,10 +2,18 @@ import React, { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
-import { fetchDocuments, fetchResident } from '../api/client';
+import { fetchCaseFile, fetchDocuments, fetchResident } from '../api/client';
 import SafetyBanner from '../components/SafetyBanner';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
-import type { ConfirmedDocument, DocumentType, Language, Resident } from '../types';
+import type {
+  CaseFileEntry,
+  ConfirmedDocument,
+  Discipline,
+  DocumentType,
+  Language,
+  Resident,
+  ResidentCaseFile,
+} from '../types';
 
 function languageLabel(language: Language): string {
   return language === 'zh-CN' ? '简体中文' : 'English';
@@ -20,6 +28,49 @@ const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   referral_follow_up: 'Referral or follow-up',
   other: 'Other care document',
 };
+
+const DISCIPLINE_FILTERS: Array<{ value: Discipline | 'all'; label: string }> = [
+  { value: 'all', label: 'All disciplines' },
+  { value: 'registered_nurse', label: 'RN' },
+  { value: 'general_practice', label: 'GP' },
+  { value: 'dietetics', label: 'Dietitian' },
+  { value: 'physiotherapy', label: 'Physio' },
+  { value: 'pharmacy', label: 'Pharmacy' },
+  { value: 'coordinator', label: 'Coordinator' },
+];
+
+const CATEGORY_LABELS: Record<string, string> = {
+  medication: 'Medication',
+  nutrition_weight: 'Nutrition & weight',
+  mobility_falls: 'Mobility & falls',
+  symptoms_general: 'Symptoms & general',
+  tests_monitoring: 'Tests & monitoring',
+  appointments_referrals: 'Appointments & referrals',
+  care_instruction: 'Care instruction',
+  monitoring: 'Tests & monitoring',
+  appointment: 'Appointments & referrals',
+  test: 'Tests & monitoring',
+  referral: 'Appointments & referrals',
+  other: 'Other observation',
+};
+
+function disciplineLabel(discipline: Discipline | null): string {
+  return (
+    DISCIPLINE_FILTERS.find((item) => item.value === discipline)?.label ??
+    'Patient or caregiver'
+  );
+}
+
+function sourceLabel(entry: CaseFileEntry): string {
+  if (entry.sourceStartSeconds !== null) {
+    return `audio ${entry.sourceStartSeconds.toFixed(0)}–${entry.sourceEndSeconds?.toFixed(0) ?? '?'} sec`;
+  }
+  const references = [
+    entry.sourcePage !== null ? `page ${entry.sourcePage + 1}` : null,
+    ...entry.sourceBlockIds,
+  ].filter(Boolean);
+  return references.length > 0 ? references.join(' · ') : 'confirmed source';
+}
 
 export default function CaseHomeScreen({
   residentId,
@@ -38,6 +89,8 @@ export default function CaseHomeScreen({
 }) {
   const [resident, setResident] = useState<Resident | null>(null);
   const [documents, setDocuments] = useState<ConfirmedDocument[]>([]);
+  const [caseFile, setCaseFile] = useState<ResidentCaseFile | null>(null);
+  const [disciplineFilter, setDisciplineFilter] = useState<Discipline | 'all'>('all');
   const [error, setError] = useState(false);
 
   const load = useCallback(() => {
@@ -46,15 +99,21 @@ export default function CaseHomeScreen({
     Promise.all([
       fetchResident(residentId, actorId),
       fetchDocuments(residentId, actorId),
+      fetchCaseFile(residentId, actorId),
     ])
-      .then(([loadedResident, loadedDocuments]) => {
+      .then(([loadedResident, loadedDocuments, loadedCaseFile]) => {
         setResident(loadedResident);
         setDocuments(loadedDocuments);
+        setCaseFile(loadedCaseFile);
       })
       .catch(() => setError(true));
   }, [actorId, residentId]);
 
   useFocusEffect(load);
+  const visibleEntries =
+    caseFile?.entries.filter(
+      (entry) => disciplineFilter === 'all' || entry.discipline === disciplineFilter
+    ) ?? [];
 
   return (
     <View style={styles.page}>
@@ -121,6 +180,107 @@ export default function CaseHomeScreen({
               </View>
 
               <View style={styles.section}>
+                <Text style={typography.subtitle}>Resident case file</Text>
+                <Text style={styles.sectionDescription}>
+                  A discipline-organised timeline built only from reviewed, confirmed captures. Open
+                  any entry to check its exact source.
+                </Text>
+                <ScrollView
+                  accessibilityLabel="Filter case file by discipline"
+                  contentContainerStyle={styles.filterRow}
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                >
+                  {DISCIPLINE_FILTERS.map((filter) => {
+                    const selected = disciplineFilter === filter.value;
+                    return (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityState={{ selected }}
+                        key={filter.value}
+                        onPress={() => setDisciplineFilter(filter.value)}
+                        style={[styles.filterButton, selected && styles.filterButtonSelected]}
+                        testID={`case-file-filter-${filter.value}`}
+                      >
+                        <Text
+                          style={[
+                            styles.filterButtonText,
+                            selected && styles.filterButtonTextSelected,
+                          ]}
+                        >
+                          {filter.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {visibleEntries.length === 0 ? (
+                  <View accessibilityLiveRegion="polite" style={styles.emptyState}>
+                    <Text style={styles.emptyTitle}>
+                      {caseFile?.entries.length
+                        ? `No confirmed ${disciplineLabel(disciplineFilter === 'all' ? null : disciplineFilter)} entries`
+                        : 'No confirmed case-file entries yet'}
+                    </Text>
+                    <Text style={styles.emptyText}>
+                      Confirm a capture before it can appear in this timeline.
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.caseFileList} testID="case-file-timeline">
+                    {visibleEntries.map((entry) => (
+                      <Pressable
+                        accessibilityLabel={`Open source for ${entry.originalWording}`}
+                        accessibilityRole="button"
+                        key={entry.id}
+                        onPress={() => onOpenDocument(entry.captureId)}
+                        style={({ pressed }) => [
+                          styles.caseFileCard,
+                          pressed && styles.documentCardPressed,
+                        ]}
+                        testID={`case-file-entry-${entry.id}`}
+                      >
+                        <View style={styles.caseFileHeading}>
+                          <Text style={styles.categoryLabel}>
+                            {CATEGORY_LABELS[entry.category] ?? entry.category.replaceAll('_', ' ')}
+                          </Text>
+                          <Text style={styles.disciplineTag}>
+                            {disciplineLabel(entry.discipline)}
+                          </Text>
+                        </View>
+                        <Text selectable style={styles.caseFileWording}>
+                          {entry.originalWording}
+                        </Text>
+                        {entry.valueAsWritten ? (
+                          <Text selectable style={styles.exactValue}>
+                            {[entry.valueAsWritten, entry.unitAsWritten].filter(Boolean).join(' ')}
+                            {entry.observedDateAsWritten
+                              ? ` · ${entry.observedDateAsWritten}`
+                              : ''}
+                          </Text>
+                        ) : entry.observedDateAsWritten ? (
+                          <Text selectable style={styles.exactValue}>
+                            {entry.observedDateAsWritten}
+                          </Text>
+                        ) : null}
+                        <Text style={styles.caseFileMeta}>
+                          {entry.authorDisplayName} ·{' '}
+                          {new Intl.DateTimeFormat('en-AU', {
+                            dateStyle: 'medium',
+                            timeStyle: 'short',
+                          }).format(new Date(entry.confirmedAt))}
+                        </Text>
+                        <Text style={styles.sourceReference}>
+                          {entry.confidence.toUpperCase()} CONFIDENCE · {sourceLabel(entry)} · Open
+                          source →
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+              </View>
+
+              <View style={styles.section}>
                 <View style={styles.sectionHeading}>
                   <View style={styles.sectionCopy}>
                     <Text style={typography.subtitle}>Captured updates and source documents</Text>
@@ -184,7 +344,8 @@ export default function CaseHomeScreen({
                         <Text style={styles.documentClaims}>
                           {document.claims.medications.length} medicines ·{' '}
                           {document.claims.instructions.length} instructions ·{' '}
-                          {document.claims.labResults.length} lab results
+                          {document.claims.labResults.length} lab results ·{' '}
+                          {document.observations.length} observations
                         </Text>
                         <Text style={styles.openDocument}>Open source and explanation →</Text>
                       </Pressable>
@@ -321,6 +482,88 @@ const styles = StyleSheet.create({
   sectionDescription: {
     ...typography.body,
     color: colors.muted,
+    marginTop: spacing.xs,
+  },
+  filterRow: {
+    gap: spacing.sm,
+    paddingVertical: spacing.md,
+  },
+  filterButton: {
+    ...touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderWidth: 2,
+    borderColor: colors.border,
+    borderRadius: 999,
+    backgroundColor: colors.surface,
+  },
+  filterButtonSelected: {
+    backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  filterButtonText: {
+    color: colors.primary,
+    fontSize: 16,
+    lineHeight: 22,
+    fontWeight: '800',
+  },
+  filterButtonTextSelected: {
+    color: colors.primaryText,
+  },
+  caseFileList: {
+    gap: spacing.md,
+  },
+  caseFileCard: {
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 14,
+    padding: spacing.md,
+  },
+  caseFileHeading: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: spacing.sm,
+  },
+  categoryLabel: {
+    color: colors.primary,
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: '800',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+  },
+  disciplineTag: {
+    color: colors.blueText,
+    backgroundColor: colors.softBlue,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '800',
+  },
+  caseFileWording: {
+    ...typography.body,
+    fontWeight: '700',
+    marginTop: spacing.sm,
+  },
+  exactValue: {
+    ...typography.body,
+    color: colors.primary,
+    fontWeight: '800',
+    marginTop: spacing.xs,
+  },
+  caseFileMeta: {
+    ...typography.caption,
+    marginTop: spacing.sm,
+  },
+  sourceReference: {
+    ...typography.caption,
+    color: colors.primary,
+    fontWeight: '700',
     marginTop: spacing.xs,
   },
   addButton: {
