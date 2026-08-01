@@ -1,16 +1,14 @@
-import fs from 'node:fs';
 import mammoth from 'mammoth';
 import pdfParse from 'pdf-parse';
 
 // Digitally-created PDFs already have a text layer - pull it directly,
 // no Mistral call needed (cheapest, most accurate path per the plan).
-export async function extractPdfText(filePath: string): Promise<string> {
-  const buffer = fs.readFileSync(filePath);
+export async function extractPdfText(buffer: Buffer): Promise<string> {
   const result = await pdfParse(buffer);
   return result.text.trim();
 }
 
-export async function extractDocxText(filePath: string): Promise<string> {
-  const result = await mammoth.extractRawText({ path: filePath });
+export async function extractDocxText(buffer: Buffer): Promise<string> {
+  const result = await mammoth.extractRawText({ buffer });
   return result.value.trim();
 }

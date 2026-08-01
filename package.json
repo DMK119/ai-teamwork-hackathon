@@ -1,0 +1,24 @@
+{
+  "name": "care-circle-translator",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:web": "npm --prefix web run start",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix web run typecheck && npm run typecheck:e2e",
+    "typecheck:e2e": "tsc --noEmit -p tsconfig.e2e.json",
+    "test": "npm --prefix server run test",
+    "test:unit": "npm --prefix server run test:unit",
+    "test:integration": "npm --prefix server run test:integration",
+    "test:e2e": "playwright test",
+    "test:e2e:accessibility": "playwright test e2e/accessibility.spec.ts e2e/responsive.mobile.spec.ts",
+    "smoke:live": "npm --prefix server run smoke:live --",
+    "demo:reset": "npm --prefix server run demo:reset"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.12.1",
+    "@playwright/test": "^1.55.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.8.3"
+  }
+}

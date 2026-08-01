@@ -1,77 +1,181 @@
-# Aged Care Case-Conference Assistant
+# Care Circle Translator
 
-## Problem Statement
+Care Circle Translator is a local-first care-conference workspace for residents,
+family caregivers, and facility staff. It turns confirmed photos, documents,
+handwritten notes, whiteboards, and short voice memos into a source-backed
+resident case file.
 
-How might AI help multi-disciplinary teams make sense of information, present ideas, align on decisions, and review work more effectively?
+It is a communication and reconciliation aid. It does not diagnose, prescribe,
+choose a current dose, or tell anyone to start, stop, skip, combine, or change a
+medicine.
 
-Full build plan: [`implementation-plan.md`](./implementation-plan.md) — note it documents the original React Native/Expo Go mobile plan; see the pivot note at the top of that file for why this became a web app instead.
+## What the MVP includes
 
-## What this is
+- Three demo entry roles:
+  - Managing my care: one person sees only their own record.
+  - Family caregiver: a caregiver sees all linked residents.
+  - Facility staff / specialist: RN, physiotherapy, dietetics, GP, pharmacy,
+    and coordinator personas see their assigned residents.
+- In-the-moment capture using the device camera or microphone, with photo,
+  audio-file, PDF, DOCX, and typed-observation fallbacks.
+- Human confirmation before any extracted content enters the case file.
+- Original wording and source citations on every structured case-file entry.
+- English and Simplified Chinese explanations that preserve medicine names,
+  doses, dates, units, and values exactly as confirmed.
+- Deterministic cross-discipline checks. Mistral may explain a supplied
+  candidate but cannot create a conflict or choose a winning instruction.
+- Stable care-conference briefing packs with a local PDF export.
+- Coordinator-confirmed conference decisions, owned action items, and
+  append-only status history.
 
-A hackathon build for residential aged care case-conferencing. Specialists (RN, GP, physio, dietitian) capture observations by photo, document, or voice during rounds; a Nurse/Coordinator gets a structured, cross-disciplinary briefing with source citations ahead of a case conference; Family members get a plain-language, filtered summary. All AI processing runs through the Mistral API only.
+The implementation details and staged acceptance criteria are in
+[implementation-plan.md](./implementation-plan.md).
 
-This runs as a **web app** (open it in any browser — desktop or mobile) rather than a native phone app. The UI is still built with React Native + React Native Web (via Expo's web target), which is what lets things like the camera/file/audio-capture flows reuse the same cross-platform component code — it's just no longer installed through Expo Go or an app store.
+## Synthetic demo residents
 
-## Repo layout
+| Resident | Planted scenario | Expected result |
+| --- | --- | --- |
+| Margaret Lewis | Two recorded apixaban doses plus ibuprofen | Different dose and possible interaction to confirm |
+| Wei Li | English discharge and pharmacy sources | Simplified Chinese explanations with medicine strings preserved |
+| George Patel | Dietitian-recorded weight loss without later RN/GP follow-up | Cross-discipline follow-up signal and prior conference history |
+| Evelyn Hart | Low-confidence medication label | Confirmation remains locked until the uncertain dose is corrected |
 
+Only version-controlled synthetic fixtures are used in fixture mode.
+
+## Architecture
+
+```text
+server/                  TypeScript, Express, SQLite, local upload storage
+web/                     Expo and React Native Web
+e2e/                     Playwright, Axe, desktop and phone acceptance tests
+implementation-plan.md   Product, safety, API, and staged delivery contract
 ```
-implementation-plan.md   the full build/architecture doc
-server/                  TypeScript Node/Express backend + Mistral integration
-web/                     TypeScript Expo (React Native Web) app - Specialist/Nurse/Family roles, runs in a browser
-```
 
-## Setup
+Node.js 22.5 or newer is required because the server uses `node:sqlite`.
 
-### 1. Get a Mistral API key
-Sign in at [console.mistral.ai](https://console.mistral.ai) → create/select a Workspace → API Keys → Create new key. Copy it immediately (shown once). Paste it into `server/.env` yourself (see below) — never into chat or a commit.
+## Install
 
-### 2. Backend
+Install each package from the repository root:
 
 ```bash
-cd server
 npm install
-cp .env.example .env      # then open .env and paste your real MISTRAL_API_KEY in yourself
-npm start
+npm --prefix server install
+npm --prefix web install
+cp server/.env.example server/.env
+cp web/.env.example web/.env
 ```
 
-Runs on `http://localhost:4000`. Without a `MISTRAL_API_KEY` set, every Mistral-backed endpoint falls back to clearly-labelled mock responses (`[MOCK OCR]`, `[MOCK SUMMARY]`, etc.) so the app stays fully clickable offline — add the key whenever you're ready to wire in real calls, no code changes needed.
+Never commit `server/.env` or place an API key in source control.
 
-Check `http://localhost:4000/health` — `mistralConfigured: true` confirms the key was picked up.
+## Run the complete offline demo
 
-Uses Node's built-in `node:sqlite` (requires Node ≥ 22.5) instead of the `sqlite3`/`better-sqlite3` packages the plan lists, specifically to avoid a native-compilation step that needs Xcode Command Line Tools — one less thing to get stuck on mid-hackathon. Swap it for Postgres later if you need multi-device shared state instead of a single local file.
-
-### 3. Web app
+Keep `FIXTURE_MODE=true` in `server/.env`, then reset the deterministic demo:
 
 ```bash
-cd web
-npm install
-npm start          # runs `expo start --web`, opens automatically in your default browser
+npm run demo:reset
 ```
 
-That's it — no QR code, no Expo Go app, no simulator. If you want to open it from a *different* device than the one running the server (e.g. your phone's browser, to check the layout on a small screen), copy `.env.example` to `.env` in `web/` and set `EXPO_PUBLIC_API_BASE_URL` to the server machine's LAN IP (e.g. `http://192.168.1.23:4000`) — `localhost` on another device points at that device itself, not your server.
+Start the API and web app in separate terminals:
 
-For a shareable public URL instead of LAN-only (e.g. demoing over venue wifi with client isolation): `npx expo start --web --tunnel`.
+```bash
+npm run dev:server
+```
 
-To produce a static production build (deployable to any static host): `npm run build` → outputs to `web/dist`.
+```bash
+npm run dev:web
+```
 
-## Current status vs. the plan's build order (Section 8)
+Open `http://localhost:8081`. The API defaults to
+`http://localhost:4000`. Resetting fixture mode restores the same four
+residents, assignments, seven confirmed captures, one correction-required
+draft, three reconciliation signals, and prior conference/action history.
 
-Done:
-- Repo scaffold, role-based navigation (Specialist / Nurse / Family), mock login + MFA popup
-- Specialist upload flow (photo → OCR, PDF → direct extraction w/ OCR fallback for scans, DOCX → direct extraction, voice → Voxtral transcription) with edit-before-confirm screen
-- Nurse case briefing (cross-disciplinary, `[note:ID]` citations → tappable "view source" links) + Nurse Agent chat (function-calling over resident notes)
-- Family plain-language summary (family-visible notes only) + Family Agent chat, consent gate
-- Security/compliance mock screens: role banner, encryption badge, consent popup, activity log
-- Web platform support: real `File`/`Blob` uploads (not React Native's native-only `{uri,name,type}` shorthand), library-picker fallback for photo capture (live camera launch isn't reliably available in a browser tab)
+Fixture mode does not call Mistral and requires no internet connection. The UI
+always labels the workspace as demo data, source-backed, and not medical
+advice.
 
-Not yet built (flagged in the plan as stretch/lower-priority):
-- Video/whiteboard frame extraction (`mediaType: "video"` currently returns a clear 501, not a crash)
-- Chunked "near-live" voice transcription (current version transcribes the full recording in one call, not streamed chunks)
-- Real auth/encryption/data residency — intentionally mocked per Section 5, with talking points, not implementation
+Choose **Take or add photo** to open an in-app camera preview and take a JPEG,
+or choose **Voice memo** to record through the microphone for up to 60 seconds.
+The browser asks for device permission at the moment capture starts and releases
+the camera or microphone after capture, cancellation, or navigation. Direct
+device capture requires a secure browser context; `localhost` is supported for
+local development. Existing photo and audio files remain available as a
+fallback when a device is unavailable or permission is denied.
 
-## Known deviations from the plan (and why)
+## Mistral processing
 
-- **Web app instead of native mobile app**: the plan's React Native/Expo Go path hit repeated SDK-compatibility walls during the hackathon — Expo Go's App Store build lagged the npm SDK release, then rejected the downgraded version too, with no way to control which SDK the installed Expo Go client supports. Rather than burn more hackathon time chasing exact version matches (or requiring a paid Apple Developer account for a real device build), the same React Native codebase now runs as a web app via Expo's web target — same components, same logic, no app-store/client-version dependency at all.
-- `better-sqlite3` → `node:sqlite`: avoids a native build step requiring Xcode CLT.
-- `multer@1.x` → `multer@2.x`, `uuid@9` → `uuid@11`: the plan's exact pinned versions had known moderate-severity advisories; bumped to patched majors with equivalent APIs.
-- Nurse/Family agents use standard `chat.completions` + function calling rather than the separate Agents/Conversations API: more stable/documented surface, and a single-session demo doesn't need persistent multi-day agent state.
+Set `FIXTURE_MODE=false` and add `MISTRAL_API_KEY` in `server/.env` to use the
+live synthetic path:
+
+- Mistral OCR reads document/image text and confidence blocks.
+- A current vision-capable Mistral model provides the photo-context path
+  originally designed for Pixtral Large, which Mistral has now deprecated.
+- Voxtral transcribes short voice memos and conference audio.
+- A Mistral text model produces schema-constrained structured observations,
+  translations, and conference proposals.
+- The reconciliation text model explains only deterministic candidates
+  supplied by the server.
+
+Live failures preserve the draft and return a retryable error. The server never
+substitutes fabricated fixture claims for an arbitrary live upload.
+
+Model aliases are configurable in `server/.env`; the final live acceptance
+script verifies each alias against the models available to the configured
+account before processing any source.
+
+### Synthetic live acceptance
+
+The live smoke script uses an isolated temporary database and upload directory.
+It prints model names, timings, and evidence counts only—never the API key or
+source wording. Pass it a short synthetic spoken WAV no longer than 60 seconds:
+
+```bash
+npm run smoke:live -- /absolute/path/to/synthetic-care-memo.wav
+```
+
+On macOS, this creates a disposable synthetic memo suitable for the check:
+
+```bash
+say -o /private/tmp/care-circle-live-smoke.aiff "Resident ate half of lunch and drank two hundred millilitres of water."
+ffmpeg -y -i /private/tmp/care-circle-live-smoke.aiff -ar 16000 -ac 1 /private/tmp/care-circle-live-smoke.wav
+npm run smoke:live -- /private/tmp/care-circle-live-smoke.wav
+```
+
+The check lists the account’s current models, then exercises handwriting OCR,
+photo vision context, structured confirmation, Voxtral transcription,
+caregiver translation, deterministic-signal explanation, and conference
+proposal confirmation through the same API routes and validators as the app.
+Any unavailable model, unresolved uncertainty, schema mismatch, source-string
+change, added unsafe direction, or failed confirmation makes the command fail.
+
+## Verification
+
+From the repository root:
+
+```bash
+npm run typecheck
+npm test
+npm --prefix web run build
+npm run test:e2e
+```
+
+Focused commands:
+
+```bash
+npm run test:unit
+npm run test:integration
+npm run test:e2e:accessibility
+```
+
+The E2E harness starts isolated fixture-mode servers, clears the temporary
+database and uploads, blocks unexpected browser internet requests, and fails on
+console errors, page errors, local request failures, or failed API responses.
+
+## Scope boundary
+
+This is a local synthetic-data MVP. Demo actor selection enforces planted
+assignments but is not production authentication. Production identity,
+invitations, encryption-at-rest claims, clinical-system integrations, and a
+production medication-interaction database are intentionally out of scope.
+
+No deployment, push, or hosted environment is included.

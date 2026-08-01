@@ -2,58 +2,87 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
-const DB_PATH = process.env.DATABASE_PATH || './data/app.sqlite';
-fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+import { DROP_SCHEMA_STATEMENTS, SCHEMA_STATEMENTS, SCHEMA_VERSION } from './db/schema';
+import { seedDemoData } from './db/seed';
 
-const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL');
+export function createDatabase(databasePath: string): DatabaseSync {
+  if (databasePath !== ':memory:') {
+    fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+  }
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS residents (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    room TEXT,
-    facility_id TEXT
-  );
+  const database = new DatabaseSync(databasePath);
+  database.exec('PRAGMA foreign_keys = ON');
+  database.exec('PRAGMA journal_mode = WAL');
+  initializeDatabase(database);
+  return database;
+}
 
-  CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    role TEXT NOT NULL CHECK (role IN ('specialist','nurse','family')),
-    discipline TEXT
-  );
+function applySchema(database: DatabaseSync): void {
+  for (const statement of SCHEMA_STATEMENTS) {
+    database.exec(statement);
+  }
 
-  CREATE TABLE IF NOT EXISTS notes (
-    id TEXT PRIMARY KEY,
-    resident_id TEXT NOT NULL REFERENCES residents(id),
-    specialist_id TEXT,
-    discipline TEXT NOT NULL,
-    media_type TEXT NOT NULL,
-    source_file_url TEXT,
-    extracted_text TEXT,
-    summary TEXT,
-    key_observations TEXT,   -- JSON array
-    flags TEXT,               -- JSON array
-    confidence TEXT,
-    family_visible INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
-  );
+  database
+    .prepare(
+      `INSERT INTO schema_metadata (key, value)
+       VALUES ('schema_version', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+    )
+    .run(String(SCHEMA_VERSION));
+}
 
-  CREATE TABLE IF NOT EXISTS conversation_logs (
-    id TEXT PRIMARY KEY,
-    resident_id TEXT NOT NULL,
-    agent_type TEXT NOT NULL CHECK (agent_type IN ('nurse','family')),
-    messages TEXT NOT NULL, -- JSON array
-    created_at TEXT NOT NULL
-  );
+export function initializeDatabase(database: DatabaseSync): void {
+  const hasMetadata = database
+    .prepare(
+      `SELECT 1
+       FROM sqlite_schema
+       WHERE type = 'table' AND name = 'schema_metadata'`
+    )
+    .get();
+  const storedVersion = hasMetadata
+    ? (
+        database
+          .prepare(`SELECT value FROM schema_metadata WHERE key = 'schema_version'`)
+          .get() as { value: string } | undefined
+      )?.value
+    : undefined;
 
-  CREATE TABLE IF NOT EXISTS activity_log (
-    id TEXT PRIMARY KEY,
-    resident_id TEXT NOT NULL,
-    actor_role TEXT NOT NULL,
-    action TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );
-`);
+  if (storedVersion !== undefined && storedVersion !== String(SCHEMA_VERSION)) {
+    database.exec('PRAGMA foreign_keys = OFF');
+    try {
+      database.exec('BEGIN IMMEDIATE');
+      for (const statement of DROP_SCHEMA_STATEMENTS) {
+        database.exec(statement);
+      }
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    } finally {
+      database.exec('PRAGMA foreign_keys = ON');
+    }
+  }
 
-export default db;
+  applySchema(database);
+  seedDemoData(database);
+  database.exec('PRAGMA optimize');
+}
+
+export function resetDemoDatabase(database: DatabaseSync): void {
+  database.exec('PRAGMA foreign_keys = OFF');
+  try {
+    database.exec('BEGIN IMMEDIATE');
+    for (const statement of DROP_SCHEMA_STATEMENTS) {
+      database.exec(statement);
+    }
+    applySchema(database);
+    seedDemoData(database);
+    database.exec('COMMIT');
+  } catch (error) {
+    database.exec('ROLLBACK');
+    throw error;
+  } finally {
+    database.exec('PRAGMA foreign_keys = ON');
+  }
+  database.exec('PRAGMA optimize');
+}

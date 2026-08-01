@@ -1,0 +1,265 @@
+{
+  "resident": {
+    "id": "resident-a-medication",
+    "displayName": "Margaret Lewis",
+    "roomLabel": "Banksia - Room 12",
+    "nextConferenceAt": "2026-08-04T10:00:00.000Z"
+  },
+  "generatedAt": "2026-07-31T10:00:00.000Z",
+  "summaryNotice": "AI-written briefing summary of confirmed demo records. Confirm every question with the care team. Not medical advice.",
+  "inputDocumentIds": [
+    "capture-apixaban-five",
+    "capture-apixaban-two-five",
+    "capture-ibuprofen"
+  ],
+  "reconciliationRunId": "reconciliation-run-a",
+  "changesSincePreviousConference": {
+    "sinceLabel": "All confirmed records - no previous conference outcome is recorded yet",
+    "items": [
+      {
+        "text": "Apixaban - 5 mg - twice daily - continue",
+        "citations": [
+          {
+            "documentId": "capture-apixaban-five",
+            "claimId": "claim-apixaban-five"
+          }
+        ]
+      },
+      {
+        "text": "Apixaban - 2.5 mg - twice daily - continue",
+        "citations": [
+          {
+            "documentId": "capture-apixaban-two-five",
+            "claimId": "claim-apixaban-two-five"
+          }
+        ]
+      },
+      {
+        "text": "Ibuprofen - 200 mg - as needed - continue",
+        "citations": [
+          {
+            "documentId": "capture-ibuprofen",
+            "claimId": "claim-ibuprofen"
+          }
+        ]
+      }
+    ]
+  },
+  "disciplineSections": [
+    {
+      "discipline": "general_practice",
+      "items": [
+        {
+          "text": "Apixaban - 5 mg - oral - twice daily",
+          "citations": [
+            {
+              "documentId": "capture-apixaban-five",
+              "claimId": "claim-apixaban-five"
+            }
+          ]
+        },
+        {
+          "text": "Ibuprofen - 200 mg - oral - as needed",
+          "citations": [
+            {
+              "documentId": "capture-ibuprofen",
+              "claimId": "claim-ibuprofen"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "discipline": "pharmacy",
+      "items": [
+        {
+          "text": "Apixaban - 2.5 mg - oral - twice daily",
+          "citations": [
+            {
+              "documentId": "capture-apixaban-two-five",
+              "claimId": "claim-apixaban-two-five"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "documentedMedicines": [
+    {
+      "text": "Apixaban - 5 mg - twice daily - continue",
+      "citations": [
+        {
+          "documentId": "capture-apixaban-five",
+          "claimId": "claim-apixaban-five"
+        }
+      ]
+    },
+    {
+      "text": "Apixaban - 2.5 mg - twice daily - continue",
+      "citations": [
+        {
+          "documentId": "capture-apixaban-two-five",
+          "claimId": "claim-apixaban-two-five"
+        }
+      ]
+    },
+    {
+      "text": "Ibuprofen - 200 mg - as needed - continue",
+      "citations": [
+        {
+          "documentId": "capture-ibuprofen",
+          "claimId": "claim-ibuprofen"
+        }
+      ]
+    }
+  ],
+  "openSignals": [
+    {
+      "id": "flag-interaction",
+      "runId": "reconciliation-run-a",
+      "residentId": "resident-a-medication",
+      "type": "possible_interaction",
+      "reviewPriority": "high",
+      "headline": "Possible interaction to confirm",
+      "explanation": "Official product information describes a possible interaction for the medicines recorded in these confirmed sources.",
+      "questionToAsk": "Can a doctor or pharmacist confirm whether these medicines may interact?",
+      "documentIds": [
+        "capture-apixaban-five",
+        "capture-apixaban-two-five",
+        "capture-ibuprofen"
+      ],
+      "claimIds": [
+        "claim-apixaban-five",
+        "claim-apixaban-two-five",
+        "claim-ibuprofen"
+      ],
+      "evidence": [
+        {
+          "documentId": "capture-apixaban-five",
+          "claimId": "claim-apixaban-five",
+          "discipline": "general_practice",
+          "originalWording": "Apixaban - 5 mg - oral - twice daily",
+          "sourcePage": 0,
+          "sourceBlockIds": [
+            "case-a-apixaban-5"
+          ]
+        },
+        {
+          "documentId": "capture-ibuprofen",
+          "claimId": "claim-ibuprofen",
+          "discipline": "general_practice",
+          "originalWording": "Ibuprofen - 200 mg - oral - as needed",
+          "sourcePage": 0,
+          "sourceBlockIds": [
+            "case-a-ibuprofen"
+          ]
+        }
+      ],
+      "interactionRuleId": "interaction-apixaban-ibuprofen-tga-2015",
+      "interactionRule": null,
+      "status": "open",
+      "createdAt": "2026-07-31T10:00:00.000Z",
+      "updatedAt": "2026-07-31T10:00:00.000Z"
+    },
+    {
+      "id": "flag-dose",
+      "runId": "reconciliation-run-a",
+      "residentId": "resident-a-medication",
+      "type": "different_dose",
+      "reviewPriority": "medium",
+      "headline": "Different recorded doses",
+      "explanation": "Two confirmed records list different doses for apixaban. The records do not show which entry is current.",
+      "questionToAsk": "Can the care team confirm which recorded dose is current?",
+      "documentIds": [
+        "capture-apixaban-five",
+        "capture-apixaban-two-five"
+      ],
+      "claimIds": [
+        "claim-apixaban-five",
+        "claim-apixaban-two-five"
+      ],
+      "evidence": [
+        {
+          "documentId": "capture-apixaban-five",
+          "claimId": "claim-apixaban-five",
+          "discipline": "general_practice",
+          "originalWording": "Apixaban - 5 mg - oral - twice daily",
+          "sourcePage": 0,
+          "sourceBlockIds": [
+            "case-a-apixaban-5"
+          ]
+        },
+        {
+          "documentId": "capture-apixaban-two-five",
+          "claimId": "claim-apixaban-two-five",
+          "discipline": "pharmacy",
+          "originalWording": "Apixaban - 2.5 mg - oral - twice daily",
+          "sourcePage": 0,
+          "sourceBlockIds": [
+            "case-a-apixaban-2-5"
+          ]
+        }
+      ],
+      "interactionRuleId": null,
+      "interactionRule": null,
+      "status": "open",
+      "createdAt": "2026-07-31T10:00:00.000Z",
+      "updatedAt": "2026-07-31T10:00:00.000Z"
+    }
+  ],
+  "overdueAndUpcomingActions": [],
+  "questionsForTeam": [
+    {
+      "text": "Can a doctor or pharmacist confirm whether these medicines may interact?",
+      "citations": [
+        {
+          "documentId": "capture-apixaban-five",
+          "claimId": "claim-apixaban-five"
+        },
+        {
+          "documentId": "capture-ibuprofen",
+          "claimId": "claim-ibuprofen"
+        }
+      ]
+    },
+    {
+      "text": "Can the care team confirm which recorded dose is current?",
+      "citations": [
+        {
+          "documentId": "capture-apixaban-five",
+          "claimId": "claim-apixaban-five"
+        },
+        {
+          "documentId": "capture-apixaban-two-five",
+          "claimId": "claim-apixaban-two-five"
+        }
+      ]
+    }
+  ],
+  "sources": [
+    {
+      "documentId": "capture-apixaban-five",
+      "filename": "case-a-apixaban-5-label.png",
+      "discipline": "general_practice",
+      "providerAsWritten": "Synthetic care team",
+      "documentDateAsWritten": "1 July 2026",
+      "confirmedAt": "2026-07-31T10:00:00.000Z"
+    },
+    {
+      "documentId": "capture-apixaban-two-five",
+      "filename": "case-a-apixaban-2-5-label.png",
+      "discipline": "pharmacy",
+      "providerAsWritten": "Synthetic care team",
+      "documentDateAsWritten": "5 July 2026",
+      "confirmedAt": "2026-07-31T10:00:00.000Z"
+    },
+    {
+      "documentId": "capture-ibuprofen",
+      "filename": "case-a-ibuprofen-label.png",
+      "discipline": "general_practice",
+      "providerAsWritten": "Synthetic care team",
+      "documentDateAsWritten": "10 July 2026",
+      "confirmedAt": "2026-07-31T10:00:00.000Z"
+    }
+  ]
+}

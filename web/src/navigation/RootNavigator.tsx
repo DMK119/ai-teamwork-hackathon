@@ -1,125 +1,181 @@
 import React from 'react';
-import { Pressable, Text } from 'react-native';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { colors } from '../theme';
 
-import LoginScreen from '../screens/LoginScreen';
-import ResidentListScreen from '../screens/shared/ResidentListScreen';
-import ActivityLogScreen from '../screens/shared/ActivityLogScreen';
-import UploadScreen from '../screens/specialist/UploadScreen';
-import ConfirmDraftScreen from '../screens/specialist/ConfirmDraftScreen';
-import NurseResidentDetailScreen from '../screens/nurse/ResidentDetailScreen';
-import FamilyResidentDetailScreen from '../screens/family/ResidentDetailScreen';
-import type { Role, UploadDraft } from '../types';
+import BriefingPackScreen from '../screens/BriefingPackScreen';
+import CaseHomeScreen from '../screens/CaseHomeScreen';
+import CaseListScreen from '../screens/CaseListScreen';
+import ConferenceScreen from '../screens/ConferenceScreen';
+import DocumentReviewScreen from '../screens/DocumentReviewScreen';
+import DocumentTranslationScreen from '../screens/DocumentTranslationScreen';
+import UploadDocumentScreen from '../screens/UploadDocumentScreen';
+import WelcomeScreen from '../screens/WelcomeScreen';
+import type { CareSession, Language, Resident } from '../types';
 
 type RootStackParamList = {
-  ResidentList: {
-    nextScreen: string;
-    role: Role;
-  };
-  Upload: {
+  Residents: undefined;
+  ResidentHome: {
     residentId: string;
-    residentName: string;
   };
-  ConfirmDraft: {
-    draft: UploadDraft;
+  UploadDocument: {
     residentId: string;
-    residentName: string;
   };
-  ResidentDetail: {
+  DocumentReview: {
     residentId: string;
-    residentName: string;
+    draftId: string;
   };
-  ActivityLog: {
+  DocumentTranslation: {
     residentId: string;
+    documentId: string;
+  };
+  BriefingPack: {
+    residentId: string;
+    packId: string;
+  };
+  Conference: {
+    residentId: string;
+    conferenceId: string;
   };
 };
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
-interface LogoutProps {
-  onLogout: () => void;
-}
-
-function LogoutButton({ onLogout }: LogoutProps) {
-  return (
-    <Pressable onPress={onLogout} hitSlop={12}>
-      <Text style={{ color: colors.primary, fontWeight: '600' }}>Switch role</Text>
-    </Pressable>
-  );
-}
-
-function SpecialistStack({ onLogout }: LogoutProps) {
-  return (
-    <Stack.Navigator screenOptions={{ headerShown: true }}>
-      <Stack.Screen
-        name="ResidentList"
-        component={ResidentListScreen}
-        options={{ title: 'Residents', headerRight: () => <LogoutButton onLogout={onLogout} /> }}
-        initialParams={{ nextScreen: 'Upload', role: 'specialist' }}
-      />
-      <Stack.Screen name="Upload" component={UploadScreen} options={{ title: 'Add observation' }} />
-      <Stack.Screen name="ConfirmDraft" component={ConfirmDraftScreen} options={{ title: 'Review & confirm' }} />
-    </Stack.Navigator>
-  );
-}
-
-function NurseStack({ onLogout }: LogoutProps) {
-  return (
-    <Stack.Navigator screenOptions={{ headerShown: true }}>
-      <Stack.Screen
-        name="ResidentList"
-        component={ResidentListScreen}
-        options={{ title: 'Residents', headerRight: () => <LogoutButton onLogout={onLogout} /> }}
-        initialParams={{ nextScreen: 'ResidentDetail', role: 'nurse' }}
-      />
-      <Stack.Screen
-        name="ResidentDetail"
-        component={NurseResidentDetailScreen}
-        options={({ route }) => ({ title: route.params.residentName })}
-      />
-      <Stack.Screen name="ActivityLog" component={ActivityLogScreen} options={{ title: 'Activity log' }} />
-    </Stack.Navigator>
-  );
-}
-
-function FamilyStack({ onLogout }: LogoutProps) {
-  return (
-    <Stack.Navigator screenOptions={{ headerShown: true }}>
-      <Stack.Screen
-        name="ResidentList"
-        component={ResidentListScreen}
-        options={{ title: 'Residents', headerRight: () => <LogoutButton onLogout={onLogout} /> }}
-        initialParams={{ nextScreen: 'ResidentDetail', role: 'family' }}
-      />
-      <Stack.Screen
-        name="ResidentDetail"
-        component={FamilyResidentDetailScreen}
-        options={({ route }) => ({ title: route.params.residentName })}
-      />
-    </Stack.Navigator>
-  );
-}
-
-const ROLE_STACKS: Record<Role, React.ComponentType<LogoutProps>> = {
-  specialist: SpecialistStack,
-  nurse: NurseStack,
-  family: FamilyStack,
-};
-
-interface RootNavigatorProps {
-  role: Role | null;
-  onLogin: (role: Role) => void;
-  onLogout: () => void;
-}
-
-export default function RootNavigator({ role, onLogin, onLogout }: RootNavigatorProps) {
-  const RoleStack = role ? ROLE_STACKS[role] : null;
+export default function RootNavigator({
+  session,
+  onStart,
+  onChangeLanguage,
+  onReset,
+}: {
+  session: CareSession | null;
+  onStart: (session: CareSession) => void;
+  onChangeLanguage: (language: Language) => void;
+  onReset: () => void;
+}) {
+  if (!session) {
+    return <WelcomeScreen onStart={onStart} />;
+  }
 
   return (
     <NavigationContainer>
-      {RoleStack ? <RoleStack onLogout={onLogout} /> : <LoginScreen onLogin={onLogin} />}
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="Residents">
+          {({ navigation }) => (
+            <CaseListScreen
+              session={session}
+              preferredLanguage={session.preferredLanguage}
+              onChangeLanguage={onChangeLanguage}
+              onReset={onReset}
+              onOpenResident={(resident: Resident) =>
+                navigation.navigate('ResidentHome', {
+                  residentId: resident.id,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="ResidentHome">
+          {({ navigation, route }) => (
+            <CaseHomeScreen
+              residentId={route.params.residentId}
+              actorId={session.actorId}
+              canCoordinate={session.discipline === 'coordinator'}
+              preferredLanguage={session.preferredLanguage}
+              onBack={() => navigation.goBack()}
+              onAddDocument={() =>
+                navigation.navigate('UploadDocument', { residentId: route.params.residentId })
+              }
+              onOpenDocument={(documentId) =>
+                navigation.navigate('DocumentTranslation', {
+                  residentId: route.params.residentId,
+                  documentId,
+                })
+              }
+              onOpenBriefingPack={(packId) =>
+                navigation.navigate('BriefingPack', {
+                  residentId: route.params.residentId,
+                  packId,
+                })
+              }
+              onOpenConference={(conferenceId) =>
+                navigation.navigate('Conference', {
+                  residentId: route.params.residentId,
+                  conferenceId,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="BriefingPack">
+          {({ navigation, route }) => (
+            <BriefingPackScreen
+              actorId={session.actorId}
+              canCoordinate={session.discipline === 'coordinator'}
+              packId={route.params.packId}
+              onBack={() => navigation.goBack()}
+              onOpenDocument={(documentId) =>
+                navigation.navigate('DocumentTranslation', {
+                  residentId: route.params.residentId,
+                  documentId,
+                })
+              }
+              onOpenConference={(conferenceId) =>
+                navigation.navigate('Conference', {
+                  residentId: route.params.residentId,
+                  conferenceId,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="Conference">
+          {({ navigation, route }) => (
+            <ConferenceScreen
+              actorId={session.actorId}
+              actorDiscipline={session.discipline}
+              canCoordinate={session.discipline === 'coordinator'}
+              conferenceId={route.params.conferenceId}
+              onBack={() => navigation.goBack()}
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="DocumentTranslation">
+          {({ navigation, route }) => (
+            <DocumentTranslationScreen
+              documentId={route.params.documentId}
+              actorId={session.actorId}
+              initialLanguage={session.preferredLanguage}
+              onBack={() => navigation.goBack()}
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="UploadDocument">
+          {({ navigation, route }) => (
+            <UploadDocumentScreen
+              residentId={route.params.residentId}
+              actorId={session.actorId}
+              onCancel={() => navigation.goBack()}
+              onDraftReady={(draftId) =>
+                navigation.replace('DocumentReview', {
+                  residentId: route.params.residentId,
+                  draftId,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="DocumentReview">
+          {({ navigation, route }) => (
+            <DocumentReviewScreen
+              draftId={route.params.draftId}
+              actorId={session.actorId}
+              onCancel={() => navigation.goBack()}
+              onFinished={() =>
+                navigation.navigate('ResidentHome', { residentId: route.params.residentId })
+              }
+            />
+          )}
+        </Stack.Screen>
+      </Stack.Navigator>
     </NavigationContainer>
   );
 }

@@ -1,16 +1,26 @@
 import React, { useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+
 import RootNavigator from './src/navigation/RootNavigator';
-import type { Role } from './src/types';
+import type { CareSession, Language } from './src/types';
 
 export default function App() {
-  const [role, setRole] = useState<Role | null>(null);
+  const [session, setSession] = useState<CareSession | null>(null);
+
+  const updateLanguage = (preferredLanguage: Language) => {
+    setSession((current) => (current ? { ...current, preferredLanguage } : current));
+  };
 
   return (
     <SafeAreaProvider>
       <StatusBar style="dark" />
-      <RootNavigator role={role} onLogin={setRole} onLogout={() => setRole(null)} />
+      <RootNavigator
+        session={session}
+        onStart={setSession}
+        onChangeLanguage={updateLanguage}
+        onReset={() => setSession(null)}
+      />
     </SafeAreaProvider>
   );
 }
