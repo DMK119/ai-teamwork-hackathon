@@ -12,38 +12,23 @@ import {
   apiErrorMessage,
   fetchBriefingPack,
   openBriefingPackPdf,
-  startConference,
 } from '../api/client';
-import SafetyBanner from '../components/SafetyBanner';
+import { disciplineCaseFileLabel, formatAppDateTime, uiText } from '../i18n';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
   BriefingItem,
   BriefingPack,
-  Discipline,
+  Language,
 } from '../types';
-
-function disciplineLabel(discipline: Discipline | null): string {
-  const labels: Record<Discipline, string> = {
-    registered_nurse: 'Registered nursing',
-    general_practice: 'General practice',
-    dietetics: 'Dietetics',
-    physiotherapy: 'Physiotherapy',
-    pharmacy: 'Pharmacy',
-    coordinator: 'Coordinator',
-  };
-  return discipline ? labels[discipline] : 'Patient or caregiver';
-}
 
 function BriefingItems({
   items,
   emptyText,
   onOpenDocument,
-  onOpenConference,
 }: {
   items: BriefingItem[];
   emptyText: string;
   onOpenDocument: (documentId: string) => void;
-  onOpenConference: (conferenceId: string) => void;
 }) {
   if (items.length === 0) {
     return <Text style={styles.emptyText}>{emptyText}</Text>;
@@ -56,7 +41,7 @@ function BriefingItems({
             {item.text}
           </Text>
           <View style={styles.citationRow}>
-            {item.citations.map((citation) => (
+            {item.citations.filter((citation) => citation.sourceType === 'capture').map((citation) => (
               <Pressable
                 accessibilityRole="button"
                 key={[
@@ -66,17 +51,11 @@ function BriefingItems({
                   citation.conferenceId,
                   citation.conferenceItemId,
                 ].join('-')}
-                onPress={() =>
-                  citation.sourceType === 'conference'
-                    ? onOpenConference(citation.conferenceId!)
-                    : onOpenDocument(citation.documentId!)
-                }
+                onPress={() => onOpenDocument(citation.documentId!)}
                 style={styles.citationButton}
               >
                 <Text style={styles.citationText}>
-                  {citation.sourceType === 'conference'
-                    ? `Conference ${citation.conferenceId!.slice(0, 8)} · Outcome ${citation.conferenceItemId!.slice(-12)}`
-                    : `Capture ${citation.documentId!.slice(0, 8)}${citation.claimId ? ` · Claim ${citation.claimId.slice(-12)}` : ''}`}{' '}
+                  {`Capture ${citation.documentId!.slice(0, 8)}${citation.claimId ? ` · Claim ${citation.claimId.slice(-12)}` : ''}`}{' '}
                   →
                 </Text>
               </Pressable>
@@ -91,23 +70,19 @@ function BriefingItems({
 export default function BriefingPackScreen({
   packId,
   actorId,
-  canCoordinate,
+  preferredLanguage,
   onBack,
   onOpenDocument,
-  onOpenConference,
 }: {
   packId: string;
   actorId: string;
-  canCoordinate: boolean;
+  preferredLanguage: Language;
   onBack: () => void;
   onOpenDocument: (documentId: string) => void;
-  onOpenConference: (conferenceId: string) => void;
 }) {
   const [pack, setPack] = useState<BriefingPack | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
-  const [conferenceError, setConferenceError] = useState<string | null>(null);
-  const [startingConference, setStartingConference] = useState(false);
 
   useEffect(() => {
     fetchBriefingPack(packId, actorId)
@@ -120,7 +95,6 @@ export default function BriefingPackScreen({
   if (!pack) {
     return (
       <View style={styles.page}>
-        <SafetyBanner />
         <View accessibilityLiveRegion="polite" style={styles.loading}>
           {error ? (
             <>
@@ -144,25 +118,53 @@ export default function BriefingPackScreen({
   const snapshot = pack.snapshot;
   return (
     <View style={styles.page}>
-      <SafetyBanner />
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
             <Text style={styles.backText}>← Back to resident</Text>
           </Pressable>
-          <Text style={styles.eyebrow}>SAVED CARE-CONFERENCE SNAPSHOT</Text>
+          <Text style={styles.eyebrow}>
+            {uiText(preferredLanguage, 'SAVED PRE-CONFERENCE SNAPSHOT', '已保存的会议前快照')}
+          </Text>
           <Text accessibilityRole="header" style={typography.title}>
             {snapshot.resident.displayName}
           </Text>
           <Text style={styles.meta}>
-            {snapshot.resident.roomLabel} · Generated{' '}
-            {new Intl.DateTimeFormat('en-AU', {
-              dateStyle: 'medium',
-              timeStyle: 'short',
-            }).format(new Date(snapshot.generatedAt))}
+            {snapshot.resident.roomLabel} · {uiText(preferredLanguage, 'Generated', '生成于')}{' '}
+            {formatAppDateTime(snapshot.generatedAt, preferredLanguage)}
           </Text>
           <View style={styles.notice}>
             <Text style={styles.noticeText}>{snapshot.summaryNotice}</Text>
+          </View>
+          <View style={styles.aiSummaryCard} testID="briefing-ai-summary">
+            <Text style={styles.aiEyebrow}>
+              {uiText(preferredLanguage, 'AI REPORT SUMMARY', 'AI 报告摘要')}
+            </Text>
+            <Text selectable style={styles.aiOverview}>{snapshot.aiSummary.overview}</Text>
+            <Text accessibilityRole="header" style={styles.positiveTitle}>
+              {uiText(preferredLanguage, 'What looks positive', '积极方面')}
+            </Text>
+            <BriefingItems
+              emptyText={uiText(
+                preferredLanguage,
+                'No clearly positive finding was identified in the available record.',
+                '现有记录中未发现明确的积极信息。'
+              )}
+              items={snapshot.aiSummary.positives}
+              onOpenDocument={onOpenDocument}
+            />
+            <Text accessibilityRole="header" style={styles.concernTitle}>
+              {uiText(preferredLanguage, 'Concerns and items needing attention', '需要关注的问题')}
+            </Text>
+            <BriefingItems
+              emptyText={uiText(
+                preferredLanguage,
+                'No concern was identified in the available record.',
+                '现有记录中未发现需要关注的问题。'
+              )}
+              items={snapshot.aiSummary.concerns}
+              onOpenDocument={onOpenDocument}
+            />
           </View>
           <Pressable
             accessibilityRole="button"
@@ -179,79 +181,39 @@ export default function BriefingPackScreen({
             style={styles.primaryButton}
             testID="open-briefing-pdf"
           >
-            <Text style={styles.primaryButtonText}>Open local PDF ↗</Text>
+            <Text style={styles.primaryButtonText}>
+              {uiText(preferredLanguage, 'Open local PDF ↗', '打开本地 PDF ↗')}
+            </Text>
           </Pressable>
-          {canCoordinate ? (
-            <Pressable
-              accessibilityRole="button"
-              disabled={startingConference}
-              onPress={async () => {
-                setStartingConference(true);
-                setConferenceError(null);
-                try {
-                  const conference = await startConference(
-                    pack.residentId,
-                    actorId,
-                    pack.id
-                  );
-                  onOpenConference(conference.id);
-                } catch (requestError) {
-                  setConferenceError(
-                    apiErrorMessage(
-                      requestError,
-                      'The conference workspace could not be started.'
-                    )
-                  );
-                } finally {
-                  setStartingConference(false);
-                }
-              }}
-              style={styles.secondaryButton}
-              testID="start-conference-from-pack"
-            >
-              {startingConference ? (
-                <ActivityIndicator color={colors.primary} />
-              ) : (
-                <Text style={styles.secondaryButtonText}>
-                  Start conference from this pack
-                </Text>
-              )}
-            </Pressable>
-          ) : null}
           {pdfError ? <Text style={styles.pdfError}>{pdfError}</Text> : null}
-          {conferenceError ? (
-            <Text style={styles.pdfError}>{conferenceError}</Text>
-          ) : null}
 
           <View style={styles.section}>
             <Text accessibilityRole="header" style={typography.subtitle}>
-              Changes since the previous conference
+              {uiText(preferredLanguage, 'Recent Confirmed Changes', '最近确认的变化')}
             </Text>
             <Text style={styles.sectionDescription}>
               {snapshot.changesSincePreviousConference.sinceLabel}
             </Text>
             <BriefingItems
-              emptyText="No confirmed change is recorded."
+              emptyText={uiText(preferredLanguage, 'No confirmed change is recorded.', '暂无已确认的变化。')}
               items={snapshot.changesSincePreviousConference.items}
               onOpenDocument={onOpenDocument}
-              onOpenConference={onOpenConference}
             />
           </View>
 
           <View style={styles.section}>
             <Text accessibilityRole="header" style={typography.subtitle}>
-              Discipline-by-discipline summary
+              {uiText(preferredLanguage, 'Summary by Discipline', '按专业分类的摘要')}
             </Text>
             {snapshot.disciplineSections.map((section) => (
               <View key={section.discipline ?? 'patient'} style={styles.disciplineSection}>
                 <Text accessibilityRole="header" style={styles.disciplineTitle}>
-                  {disciplineLabel(section.discipline)}
+                  {disciplineCaseFileLabel(preferredLanguage, section.discipline)}
                 </Text>
                 <BriefingItems
-                  emptyText="No confirmed item is recorded."
+                  emptyText={uiText(preferredLanguage, 'No confirmed item is recorded.', '暂无已确认项目。')}
                   items={section.items}
                   onOpenDocument={onOpenDocument}
-                  onOpenConference={onOpenConference}
                 />
               </View>
             ))}
@@ -259,26 +221,31 @@ export default function BriefingPackScreen({
 
           <View style={styles.section}>
             <Text accessibilityRole="header" style={typography.subtitle}>
-              Documented medicines
+              {uiText(preferredLanguage, 'Documented Medicines', '已记录药品')}
             </Text>
             <BriefingItems
-              emptyText="No medicine claim is recorded."
+              emptyText={uiText(preferredLanguage, 'No medicine claim is recorded.', '暂无药品记录。')}
               items={snapshot.documentedMedicines}
               onOpenDocument={onOpenDocument}
-              onOpenConference={onOpenConference}
             />
           </View>
 
           <View style={styles.section}>
             <Text accessibilityRole="header" style={typography.subtitle}>
-              Open contradictions and missing follow-ups
+              {uiText(preferredLanguage, 'Questions and Missing Follow-Ups to Confirm', '需确认的疑问与缺失随访')}
             </Text>
             {snapshot.openSignals.length === 0 ? (
-              <Text style={styles.emptyText}>No open rule-based signal is recorded.</Text>
+              <Text style={styles.emptyText}>
+                {uiText(preferredLanguage, 'No open rule-based signal is recorded.', '暂无待确认的规则信号。')}
+              </Text>
             ) : (
               <View style={styles.itemList}>
                 {snapshot.openSignals.map((signal) => (
-                  <View key={signal.id} style={styles.signalCard}>
+                  <View
+                    key={signal.id}
+                    style={styles.signalCard}
+                    testID={`briefing-signal-${signal.type}`}
+                  >
                     <Text style={styles.signalTitle}>{signal.headline}</Text>
                     <Text style={styles.itemText}>{signal.explanation}</Text>
                     <Text style={styles.question}>{signal.questionToAsk}</Text>
@@ -290,7 +257,7 @@ export default function BriefingPackScreen({
                         style={styles.citationButton}
                       >
                         <Text style={styles.citationText}>
-                          {disciplineLabel(evidence.discipline)} · “{evidence.originalWording}” →
+                          {disciplineCaseFileLabel(preferredLanguage, evidence.discipline)} · “{evidence.originalWording}” →
                         </Text>
                       </Pressable>
                     ))}
@@ -302,58 +269,29 @@ export default function BriefingPackScreen({
 
           <View style={styles.section}>
             <Text accessibilityRole="header" style={typography.subtitle}>
-              Overdue and upcoming actions
+              {uiText(preferredLanguage, 'Overdue and Upcoming Actions', '逾期与即将到期的事项')}
             </Text>
             <BriefingItems
-              emptyText="No unconflicted action is recorded."
+              emptyText={uiText(preferredLanguage, 'No unconflicted action is recorded.', '暂无无冲突的待办事项。')}
               items={snapshot.overdueAndUpcomingActions}
               onOpenDocument={onOpenDocument}
-              onOpenConference={onOpenConference}
             />
           </View>
 
           <View style={styles.section}>
             <Text accessibilityRole="header" style={typography.subtitle}>
-              Previous conference decisions
+              {uiText(preferredLanguage, 'Questions Requiring Team Confirmation', '需团队确认的问题')}
             </Text>
             <BriefingItems
-              emptyText="No previous confirmed conference decision is recorded."
-              items={snapshot.previousConferenceDecisions}
-              onOpenConference={onOpenConference}
-              onOpenDocument={onOpenDocument}
-            />
-          </View>
-
-          <View
-            style={styles.section}
-            testID="briefing-unfinished-actions"
-          >
-            <Text accessibilityRole="header" style={typography.subtitle}>
-              Unfinished conference actions
-            </Text>
-            <BriefingItems
-              emptyText="No unfinished confirmed conference action is recorded."
-              items={snapshot.unfinishedConferenceActions}
-              onOpenConference={onOpenConference}
-              onOpenDocument={onOpenDocument}
-            />
-          </View>
-
-          <View style={styles.section}>
-            <Text accessibilityRole="header" style={typography.subtitle}>
-              Questions requiring team confirmation
-            </Text>
-            <BriefingItems
-              emptyText="No open signal question is recorded."
+              emptyText={uiText(preferredLanguage, 'No open signal question is recorded.', '暂无待确认问题。')}
               items={snapshot.questionsForTeam}
               onOpenDocument={onOpenDocument}
-              onOpenConference={onOpenConference}
             />
           </View>
 
           <View style={styles.section}>
             <Text accessibilityRole="header" style={typography.subtitle}>
-              Source appendix
+              {uiText(preferredLanguage, 'Source Appendix', '来源附录')}
             </Text>
             <View style={styles.itemList}>
               {snapshot.sources.map((source) => (
@@ -365,7 +303,7 @@ export default function BriefingPackScreen({
                 >
                   <Text style={styles.itemText}>{source.filename}</Text>
                   <Text style={styles.meta}>
-                    {disciplineLabel(source.discipline)}
+                    {disciplineCaseFileLabel(preferredLanguage, source.discipline)}
                     {source.providerAsWritten ? ` · ${source.providerAsWritten}` : ''}
                     {source.documentDateAsWritten ? ` · ${source.documentDateAsWritten}` : ''}
                   </Text>
@@ -384,6 +322,25 @@ const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   scrollBody: { paddingHorizontal: spacing.lg, paddingVertical: spacing.lg },
   content: { ...contentWidth, maxWidth: 960 },
+  aiSummaryCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 2,
+    borderColor: colors.primary,
+    borderRadius: 18,
+    padding: spacing.lg,
+    marginTop: spacing.md,
+    marginBottom: spacing.lg,
+  },
+  aiEyebrow: {
+    color: colors.primary,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  aiOverview: { ...typography.body, fontWeight: '800', marginTop: spacing.sm },
+  positiveTitle: { ...typography.subtitle, color: colors.primary, marginTop: spacing.lg },
+  concernTitle: { ...typography.subtitle, color: colors.warningText, marginTop: spacing.lg },
   loading: {
     minHeight: 420,
     alignItems: 'center',

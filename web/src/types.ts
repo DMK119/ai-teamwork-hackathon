@@ -67,6 +67,15 @@ export interface ResidentResponse {
   resident: Resident;
 }
 
+export interface CreateResidentInput {
+  displayName: string;
+  description: string;
+  preferredLanguage: Language;
+  roomLabel: string;
+  nextConferenceAt: string | null;
+  relationshipLabel: string;
+}
+
 export interface ApiErrorResponse {
   error: {
     code: string;
@@ -299,16 +308,14 @@ export interface TranslationResponse {
 export interface CaseFileEntry {
   id: string;
   captureId: string;
-  sourceType: 'capture' | 'conference';
-  conferenceId: string | null;
-  actionItemStatus: ActionItemStatus | null;
+  sourceType: 'capture';
+  conferenceId: null;
+  actionItemStatus: null;
   entryType:
     | 'medication'
     | 'instruction'
     | 'lab_result'
-    | 'observation'
-    | 'conference_decision'
-    | 'action_item';
+    | 'observation';
   category: string;
   originalWording: string;
   valueAsWritten: string | null;
@@ -465,6 +472,13 @@ export interface BriefingPackSnapshot {
   };
   generatedAt: string;
   summaryNotice: string;
+  aiSummary: {
+    overview: string;
+    positives: BriefingItem[];
+    concerns: BriefingItem[];
+    model: string;
+    generatedAt: string;
+  };
   inputDocumentIds: string[];
   reconciliationRunId: string | null;
   changesSincePreviousConference: {
@@ -508,93 +522,71 @@ export interface BriefingPacksResponse {
   briefingPacks: BriefingPack[];
 }
 
-export type ConferenceStatus = 'draft' | 'processed' | 'confirmed';
-export type ConferenceNoteKind = 'typed' | 'voice';
-export type ActionItemStatus =
-  | 'open'
-  | 'acknowledged'
-  | 'completed'
-  | 'cancelled';
+export type ClinicalAudience = 'resident' | 'family_caregiver' | 'clinical_staff';
 
-export interface ConferenceDecisionProposal {
-  id: string;
-  decisionAsWritten: string;
-  sourceDiscussionItemId: string | null;
-  sourceDiscussionItemLabelAsWritten: string | null;
+export interface ClinicalCitation {
+  sourceId: string;
+  recordType: string;
+  title: string;
+  documentId: string;
+  claimId: string | null;
+  sourcePage: number | null;
+  recordedAt: string;
+  excerpt: string;
 }
 
-export interface ConferenceActionProposal {
-  id: string;
-  actionAsWritten: string;
-  responsibleDiscipline: Discipline | null;
-  responsiblePersonAsWritten: string | null;
-  dueDateAsWritten: string | null;
-  dueDateIso: string | null;
-  sourceDiscussionItemId: string | null;
-  sourceDiscussionItemLabelAsWritten: string | null;
+export interface ClinicalAnswer {
+  summary: string;
+  recordFindings: string[];
+  generalInformation: string[];
+  table: {
+    title: string;
+    columns: string[];
+    rows: string[][];
+  } | null;
+  chart: {
+    title: string;
+    summary: string;
+    points: Array<{
+      label: string;
+      value: number;
+      unit: string | null;
+      series: string | null;
+    }>;
+  } | null;
+  citations: ClinicalCitation[];
+  insufficientData: boolean;
+  urgent: boolean;
+  urgentMessage: string | null;
+  followUpPrompts: string[];
+  audience: ClinicalAudience;
+  model: string;
 }
 
-export interface ConferenceDecision extends ConferenceDecisionProposal {
-  conferenceId: string;
-  residentId: string;
-  confirmedByActorId: string;
-  confirmedAt: string;
-}
-
-export interface ActionItemHistory {
+export interface ClinicalMessage {
   id: string;
-  actionItemId: string;
-  actorId: string;
-  actorDisplayName: string;
-  fromStatus: ActionItemStatus | null;
-  toStatus: ActionItemStatus;
+  conversationId: string;
+  role: 'user' | 'assistant';
+  question: string | null;
+  answer: ClinicalAnswer | null;
   createdAt: string;
 }
 
-export interface ActionItem extends ConferenceActionProposal {
-  conferenceId: string;
-  residentId: string;
-  status: ActionItemStatus;
-  confirmedByActorId: string;
-  confirmedAt: string;
-  updatedAt: string;
-  history: ActionItemHistory[];
-}
-
-export interface Conference {
+export interface ClinicalConversation {
   id: string;
   residentId: string;
-  briefingPackId: string | null;
-  startedByActorId: string;
-  confirmedByActorId: string | null;
-  status: ConferenceStatus;
-  noteKind: ConferenceNoteKind | null;
-  rawNotes: string;
-  correctedNotes: string | null;
-  originalFilename: string | null;
-  mimeType: string | null;
-  sourceFileUrl: string | null;
-  mediaDurationSeconds: number | null;
-  transcriptSegments: TranscriptSegment[];
-  uncertainSpans: UncertainSpan[];
-  proposedDecisions: ConferenceDecisionProposal[];
-  proposedActionItems: ConferenceActionProposal[];
-  decisions: ConferenceDecision[];
-  actionItems: ActionItem[];
-  startedAt: string;
-  processedAt: string | null;
-  confirmedAt: string | null;
+  actorId: string;
+  title: string;
+  audience: ClinicalAudience;
+  messages: ClinicalMessage[];
+  createdAt: string;
   updatedAt: string;
 }
 
-export interface ConferenceResponse {
-  conference: Conference;
+export interface ClinicalConversationResponse {
+  conversation: ClinicalConversation;
 }
 
-export interface ConferencesResponse {
-  conferences: Conference[];
-}
-
-export interface ActionItemResponse {
-  actionItem: ActionItem;
+export interface ClinicalConversationsResponse {
+  conversations: ClinicalConversation[];
 }

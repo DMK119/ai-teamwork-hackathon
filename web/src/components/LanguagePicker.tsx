@@ -2,12 +2,8 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, spacing, touchTarget, typography } from '../theme';
+import { uiText } from '../i18n';
 import type { Language } from '../types';
-
-const OPTIONS: ReadonlyArray<{ value: Language; label: string; hint: string }> = [
-  { value: 'en', label: 'English', hint: 'Plain English explanations' },
-  { value: 'zh-CN', label: '简体中文', hint: 'Simplified Chinese explanations' },
-];
 
 export default function LanguagePicker({
   value,
@@ -19,12 +15,28 @@ export default function LanguagePicker({
   compact?: boolean;
 }) {
   const [focusedOption, setFocusedOption] = React.useState<Language | null>(null);
+  const options: ReadonlyArray<{ value: Language; label: string; hint: string }> = [
+    {
+      value: 'en',
+      label: 'English',
+      hint: uiText(value, 'Plain English explanations', '简明英语解释'),
+    },
+    {
+      value: 'zh-CN',
+      label: '简体中文',
+      hint: uiText(value, 'Simplified Chinese explanations', '简体中文解释'),
+    },
+  ];
 
   return (
     <View style={styles.container}>
-      {!compact && <Text style={styles.label}>Preferred explanation language</Text>}
+      {!compact && (
+        <Text style={styles.label}>
+          {uiText(value, 'Preferred explanation language', '首选解释语言')}
+        </Text>
+      )}
       <View style={styles.options}>
-        {OPTIONS.map((option) => {
+        {options.map((option) => {
           const selected = value === option.value;
           return (
             <Pressable

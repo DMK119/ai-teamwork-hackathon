@@ -94,11 +94,11 @@ test('Wei Li’s record switches each confirmed source between Simplified Chines
   ];
 
   await page.goto('/');
-  await page.getByTestId('mode-caregiver').click();
+  await page.getByTestId('mode-self').click();
   await page.getByTestId('language-zh-CN').click();
-  await page.getByRole('button', { name: 'View people I support' }).click();
+  await page.getByRole('button', { name: '打开照护仪表板' }).click();
   await page.getByTestId('resident-card-resident-b-translation').click();
-  await expect(page.getByText('2', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /Open clean-discharge\.docx/ })).toBeVisible();
 
   const expectedMedicines = [
     ['clean-discharge.docx', 'Metformin', '500 mg'],
@@ -123,7 +123,7 @@ test('Wei Li’s record switches each confirmed source between Simplified Chines
 
     await languagePicker.getByTestId('language-zh-CN').click();
     await expect(page.getByTestId('translation-zh-CN')).toBeVisible();
-    await page.getByRole('button', { name: 'Back to resident' }).click();
+    await page.getByRole('button', { name: '返回住民记录' }).click();
   }
 
   const cached = await request.post(

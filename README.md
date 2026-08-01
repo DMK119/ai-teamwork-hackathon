@@ -1,9 +1,10 @@
 # Care Circle Translator
 
-Care Circle Translator is a local-first care-conference workspace for residents,
+Care Circle Translator is a local-first pre-conference workspace for residents,
 family caregivers, and facility staff. It turns confirmed photos, documents,
 handwritten notes, whiteboards, and short voice memos into a source-backed
-resident case file.
+resident case file. Role-specific Mistral agents answer questions from retrieved,
+authorised record entries and link every record finding back to its source.
 
 It is a communication and reconciliation aid. It does not diagnose, prescribe,
 choose a current dose, or tell anyone to start, stop, skip, combine, or change a
@@ -11,11 +12,11 @@ medicine.
 
 ## What the MVP includes
 
-- Three demo entry roles:
-  - Managing my care: one person sees only their own record.
-  - Family caregiver: a caregiver sees all linked residents.
-  - Facility staff / specialist: RN, physiotherapy, dietetics, GP, pharmacy,
-    and coordinator personas see their assigned residents.
+- A combined **Myself and family** entry with a dedicated personal care
+  dashboard, an authorised caregiver workspace, and a specialist workspace for
+  RN, physiotherapy, dietetics, GP, pharmacy, and coordinator personas.
+- Add/remove resident access from the appropriate personal, family, caregiver,
+  or specialist workspace. A resident cannot remove their own linked record.
 - In-the-moment capture using the device camera or microphone, with photo,
   audio-file, PDF, DOCX, and typed-observation fallbacks.
 - Human confirmation before any extracted content enters the case file.
@@ -24,9 +25,13 @@ medicine.
   doses, dates, units, and values exactly as confirmed.
 - Deterministic cross-discipline checks. Mistral may explain a supplied
   candidate but cannot create a conflict or choose a winning instruction.
-- Stable care-conference briefing packs with a local PDF export.
-- Coordinator-confirmed conference decisions, owned action items, and
-  append-only status history.
+- Stable pre-conference briefing packs with a cited AI overview, explicit
+  positive findings and concerns when supported, and a local PDF export.
+- Permission-scoped resident, family/caregiver, and clinical-staff chat agents
+  with durable follow-ups, record retrieval, source links, structured tables,
+  numeric trend charts, insufficient-data handling, and urgent-symptom escalation.
+- English and Simplified Chinese interface text across the active resident,
+  capture, review, translation, and briefing journeys.
 
 The implementation details and staged acceptance criteria are in
 [implementation-plan.md](./implementation-plan.md).
@@ -37,7 +42,7 @@ The implementation details and staged acceptance criteria are in
 | --- | --- | --- |
 | Margaret Lewis | Two recorded apixaban doses plus ibuprofen | Different dose and possible interaction to confirm |
 | Wei Li | English discharge and pharmacy sources | Simplified Chinese explanations with medicine strings preserved |
-| George Patel | Dietitian-recorded weight loss without later RN/GP follow-up | Cross-discipline follow-up signal and prior conference history |
+| George Patel | Dietitian-recorded weight loss without later RN/GP follow-up | Cross-discipline follow-up question in the pre-conference pack |
 | Evelyn Hart | Low-confidence medication label | Confirmation remains locked until the uncertain dose is corrected |
 
 Only version-controlled synthetic fixtures are used in fixture mode.
@@ -88,11 +93,10 @@ npm run dev:web
 Open `http://localhost:8081`. The API defaults to
 `http://localhost:4000`. Resetting fixture mode restores the same four
 residents, assignments, seven confirmed captures, one correction-required
-draft, three reconciliation signals, and prior conference/action history.
+draft, and three deterministic reconciliation signals.
 
-Fixture mode does not call Mistral and requires no internet connection. The UI
-always labels the workspace as demo data, source-backed, and not medical
-advice.
+Fixture mode does not call Mistral and requires no internet connection. The
+medical-advice boundary remains visible in onboarding and source explanations.
 
 Choose **Take or add photo** to open an in-app camera preview and take a JPEG,
 or choose **Voice memo** to record through the microphone for up to 60 seconds.
@@ -110,11 +114,16 @@ live synthetic path:
 - Mistral OCR reads document/image text and confidence blocks.
 - A current vision-capable Mistral model provides the photo-context path
   originally designed for Pixtral Large, which Mistral has now deprecated.
-- Voxtral transcribes short voice memos and conference audio.
+- Voxtral transcribes short voice memos.
 - A Mistral text model produces schema-constrained structured observations,
-  translations, and conference proposals.
+  translations, and structured observations.
 - The reconciliation text model explains only deterministic candidates
   supplied by the server.
+- The clinical-record agent retrieves only records assigned to the active actor,
+  preserves conversation context inside that actor/resident boundary, and uses
+  the Mistral text model for a role-specific structured answer.
+- The briefing agent summarises only confirmed, cited report sources and keeps
+  positive findings separate from concerns.
 
 Live failures preserve the draft and return a retryable error. The server never
 substitutes fabricated fixture claims for an arbitrary live upload.
@@ -143,8 +152,8 @@ npm run smoke:live -- /private/tmp/care-circle-live-smoke.wav
 
 The check lists the account’s current models, then exercises handwriting OCR,
 photo vision context, structured confirmation, Voxtral transcription,
-caregiver translation, deterministic-signal explanation, and conference
-proposal confirmation through the same API routes and validators as the app.
+caregiver translation, and deterministic-signal explanation through the same
+API routes and validators as the app.
 Any unavailable model, unresolved uncertainty, schema mismatch, source-string
 change, added unsafe direction, or failed confirmation makes the command fail.
 

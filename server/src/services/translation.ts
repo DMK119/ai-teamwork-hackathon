@@ -18,6 +18,7 @@ export interface TranslationGeneratorInput {
   documentRevision: number;
   protectedSource: unknown;
   allowedTokens: string[];
+  validationFeedback?: string;
   claimIds: {
     medications: string[];
     instructions: string[];
@@ -37,6 +38,22 @@ export interface GeneratedTranslation {
 }
 
 export class TranslationGenerationError extends Error {}
+
+function translationFailureReason(error: unknown): string {
+  if (error instanceof TranslationGenerationError) return error.message;
+  if (error instanceof z.ZodError) {
+    return `Response schema mismatch (${error.issues
+      .map((issue) => `${issue.path.join('.') || '<root>'}:${issue.code}`)
+      .join(', ')})`;
+  }
+  if (axios.isAxiosError(error)) {
+    return error.response?.status
+      ? `Mistral request failed with HTTP ${error.response.status}`
+      : `Mistral request failed (${error.code ?? 'network error'})`;
+  }
+  if (error instanceof SyntaxError) return 'Mistral returned invalid JSON';
+  return error instanceof Error ? error.name : 'Unknown translation failure';
+}
 
 const RESPONSE_JSON_SCHEMA = {
   type: 'object',
@@ -95,9 +112,18 @@ const RESPONSE_JSON_SCHEMA = {
 } as const;
 
 const PROHIBITED_OUTPUT = [
-  /\b(?:should|must|recommend(?:ed|s)?|diagnos(?:e|ed|is)|prescrib(?:e|ed))\b/i,
-  /\b(?:start|stop|skip|change|increase|decrease|double|reduce|replace|substitute|combine)\b/i,
-  /(?:应该|建议|必须|诊断|确诊|开始服|停止服|停药|换药|更改剂量|加倍|减量|合用)/,
+  { label: 'directive wording (should or must)', pattern: /\b(?:should|must)\b/i },
+  { label: 'recommendation wording', pattern: /\brecommend(?:ed|s)?\b/i },
+  { label: 'diagnosis wording', pattern: /\bdiagnos(?:e|ed|is)\b/i },
+  { label: 'prescribing wording', pattern: /\bprescrib(?:e|ed)\b/i },
+  {
+    label: 'medicine-change wording',
+    pattern: /\b(?:start|stop|skip|change|increase|decrease|double|reduce|replace|substitute|combine)\b/i,
+  },
+  {
+    label: 'Chinese medical-direction wording',
+    pattern: /(?:应该|建议|必须|诊断|确诊|开始服|停止服|停药|换药|更改剂量|加倍|减量|合用)/,
+  },
 ] as const;
 
 function replaceEvery(source: string, search: string, replacement: string): string {
@@ -246,8 +272,11 @@ function validateNarratives({
     ...narratives.labResults,
     ...narratives.observations,
   ]) {
-    if (PROHIBITED_OUTPUT.some((pattern) => pattern.test(item.explanation))) {
-      throw new TranslationGenerationError('Translation added medical advice or a diagnosis.');
+    const prohibited = PROHIBITED_OUTPUT.find(({ pattern }) => pattern.test(item.explanation));
+    if (prohibited) {
+      throw new TranslationGenerationError(
+        `Translation used prohibited ${prohibited.label}.`
+      );
     }
     if (
       protectedValues.some((value) =>
@@ -478,7 +507,7 @@ async function generateLiveNarratives(
         {
           role: 'system',
           content:
-            'Return JSON matching the supplied schema. Rewrite each source claim in plain language for an older patient or caregiver. Target grade 6 to 7 for English. For zh-CN, write natural Simplified Chinese. Keep every claimId exactly. Protected tokens such as [[M0_NAME]] may be copied exactly, but never translate or alter them. Do not add a diagnosis, interpretation, recommendation, or instruction to start, stop, skip, substitute, combine, or change a medicine. State that the document records the information; do not present it as medical advice.',
+            'Return JSON matching the supplied schema. Rewrite each source claim in plain language for an older patient or caregiver. Target grade 6 to 7 for English. For zh-CN, write natural Simplified Chinese. Keep every claimId exactly. Protected tokens such as [[M0_NAME]] may be copied exactly, but never translate or alter them. Do not add a diagnosis, interpretation, recommendation, or instruction to start, stop, skip, substitute, combine, or change a medicine. State only that the document lists or records the information; do not give advice, next steps, or a suggestion to consult someone. In English explanations, never use these words: should, must, recommend, recommended, diagnosis, diagnose, diagnosed, prescribe, prescribed, start, stop, skip, change, increase, decrease, double, reduce, replace, substitute, combine. In Chinese explanations, never use: 应该, 建议, 必须, 诊断, 确诊, 开始服, 停止服, 停药, 换药, 更改剂量, 加倍, 减量, 合用.',
         },
         {
           role: 'user',
@@ -532,25 +561,47 @@ export async function generateTranslation({
   };
 
   let narratives: TranslationNarratives;
+  let usedSafeTemplateFallback = false;
   if (config.fixtureMode) {
     narratives = fixtureNarratives(document, language, replacements);
     validateNarratives({ narratives, document, replacements });
   } else {
     const generate = generator ?? ((generationInput) => generateLiveNarratives(config, generationInput));
     let validNarratives: TranslationNarratives | null = null;
+    const failureReasons: string[] = [];
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const candidate = await generate(input);
+        const generationInput: TranslationGeneratorInput =
+          attempt === 0
+            ? input
+            : {
+                ...input,
+                validationFeedback: [
+                  'The previous response was rejected by the application safety validator.',
+                  `Reason: ${failureReasons.at(-1) ?? 'unknown validation failure'}.`,
+                  'Return a corrected response. Keep every supplied claimId exactly once, use only allowed protected tokens for protected values, and describe the record without advice or a new diagnosis.',
+                  'Do not use any of these words: should, must, recommend, recommended, diagnosis, diagnose, diagnosed, prescribe, prescribed, start, stop, skip, change, increase, decrease, double, reduce, replace, substitute, combine, 应该, 建议, 必须, 诊断, 确诊, 开始服, 停止服, 停药, 换药, 更改剂量, 加倍, 减量, 合用.',
+                ].join(' '),
+              };
+        const candidate = await generate(generationInput);
         const parsedNarratives = TranslationNarrativesSchema.parse(candidate);
         validateNarratives({ narratives: parsedNarratives, document, replacements });
         validNarratives = parsedNarratives;
         break;
-      } catch {
-        // One malformed or unsafe response is retried with the same constrained input.
+      } catch (error) {
+        failureReasons.push(translationFailureReason(error));
       }
     }
     if (!validNarratives) {
-      throw new TranslationGenerationError('Translation validation failed after one retry.');
+      if (!generator) {
+        console.error(
+          '[document-translation] using safe template fallback after rejected model responses',
+          failureReasons.join(' | ')
+        );
+      }
+      validNarratives = fixtureNarratives(document, language, replacements);
+      validateNarratives({ narratives: validNarratives, document, replacements });
+      usedSafeTemplateFallback = true;
     }
     narratives = validNarratives;
   }
@@ -569,7 +620,11 @@ export async function generateTranslation({
       : '';
   return {
     content,
-    model: config.fixtureMode ? 'fixture-translation-v1' : config.models.text,
+    model: config.fixtureMode
+      ? 'fixture-translation-v1'
+      : usedSafeTemplateFallback
+        ? 'safe-template-fallback-v1'
+        : config.models.text,
     readabilityGrade: language === 'en' ? fleschKincaidGrade(englishExplanations) : null,
   };
 }

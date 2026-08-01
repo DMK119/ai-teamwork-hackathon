@@ -1,13 +1,13 @@
 import { expect, test } from './fixtures';
 
-test('caregiver resident and translation journey fits a phone viewport', async ({
+test('family dashboard and translation journey fits a phone viewport', async ({
   page,
 }) => {
   await page.goto('/');
-  await page.getByTestId('mode-caregiver').click();
+  await page.getByTestId('mode-self').click();
   await page.getByTestId('language-zh-CN').click();
-  await page.getByRole('button', { name: 'View people I support' }).click();
-  await expect(page.getByText('3 RESIDENTS')).toBeVisible();
+  await page.getByRole('button', { name: '打开照护仪表板' }).click();
+  await expect(page.getByRole('heading', { name: '家庭照护圈' })).toBeVisible();
   await page.getByTestId('resident-card-resident-b-translation').click();
   await page
     .getByRole('button', { name: /Open clean-pharmacy-label\.png/ })

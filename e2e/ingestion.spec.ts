@@ -96,7 +96,7 @@ test('captures a handwritten rounds note from the resident profile', async ({ pa
 
   await expect(page.getByRole('heading', { name: 'Evelyn Hart' })).toBeVisible();
   await expect(page.getByText('handwritten-rounds-note.png')).toBeVisible();
-  await expect(page.getByText('registered nurse', { exact: false }).last()).toBeVisible();
+  await expect(page.getByText('Registered Nursing', { exact: false }).last()).toBeVisible();
 });
 
 test('captures a voice memo and requires transcript correction before confirmation', async ({ page }) => {
@@ -122,5 +122,11 @@ test('captures a voice memo and requires transcript correction before confirmati
   await page.getByTestId('confirm-capture').click();
 
   await expect(page.getByRole('heading', { name: 'Evelyn Hart' })).toBeVisible();
-  await expect(page.getByText('uncertain-hydration-memo.wav')).toBeVisible();
+  const voiceMemo = page.getByRole('button', {
+    name: /Open uncertain-hydration-memo\.wav/,
+  });
+  await expect(voiceMemo).toBeVisible();
+  await expect(voiceMemo).not.toContainText('Provider not recorded');
+  await expect(voiceMemo).not.toContainText('Registered Nursing');
+  await expect(voiceMemo).toContainText('observations');
 });

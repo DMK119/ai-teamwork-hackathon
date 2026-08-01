@@ -5,7 +5,8 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import BriefingPackScreen from '../screens/BriefingPackScreen';
 import CaseHomeScreen from '../screens/CaseHomeScreen';
 import CaseListScreen from '../screens/CaseListScreen';
-import ConferenceScreen from '../screens/ConferenceScreen';
+import ClinicalChatScreen from '../screens/ClinicalChatScreen';
+import SelfCareDashboardScreen from '../screens/SelfCareDashboardScreen';
 import DocumentReviewScreen from '../screens/DocumentReviewScreen';
 import DocumentTranslationScreen from '../screens/DocumentTranslationScreen';
 import UploadDocumentScreen from '../screens/UploadDocumentScreen';
@@ -32,9 +33,8 @@ type RootStackParamList = {
     residentId: string;
     packId: string;
   };
-  Conference: {
+  ClinicalChat: {
     residentId: string;
-    conferenceId: string;
   };
 };
 
@@ -60,17 +60,35 @@ export default function RootNavigator({
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="Residents">
           {({ navigation }) => (
-            <CaseListScreen
-              session={session}
-              preferredLanguage={session.preferredLanguage}
-              onChangeLanguage={onChangeLanguage}
-              onReset={onReset}
-              onOpenResident={(resident: Resident) =>
-                navigation.navigate('ResidentHome', {
-                  residentId: resident.id,
-                })
-              }
-            />
+            session.mode === 'self' ? (
+              <SelfCareDashboardScreen
+                session={session}
+                preferredLanguage={session.preferredLanguage}
+                onChangeLanguage={onChangeLanguage}
+                onReset={onReset}
+                onOpenResident={(resident: Resident) =>
+                  navigation.navigate('ResidentHome', { residentId: resident.id })
+                }
+                onOpenChat={(resident: Resident) =>
+                  navigation.navigate('ClinicalChat', { residentId: resident.id })
+                }
+                onAddDocument={(resident: Resident) =>
+                  navigation.navigate('UploadDocument', { residentId: resident.id })
+                }
+              />
+            ) : (
+              <CaseListScreen
+                session={session}
+                preferredLanguage={session.preferredLanguage}
+                onChangeLanguage={onChangeLanguage}
+                onReset={onReset}
+                onOpenResident={(resident: Resident) =>
+                  navigation.navigate('ResidentHome', {
+                    residentId: resident.id,
+                  })
+                }
+              />
+            )
           )}
         </Stack.Screen>
         <Stack.Screen name="ResidentHome">
@@ -78,8 +96,10 @@ export default function RootNavigator({
             <CaseHomeScreen
               residentId={route.params.residentId}
               actorId={session.actorId}
-              canCoordinate={session.discipline === 'coordinator'}
               preferredLanguage={session.preferredLanguage}
+              backLabel={session.mode === 'self'
+                ? (session.preferredLanguage === 'zh-CN' ? '← 返回仪表板' : '← Back to dashboard')
+                : undefined}
               onBack={() => navigation.goBack()}
               onAddDocument={() =>
                 navigation.navigate('UploadDocument', { residentId: route.params.residentId })
@@ -96,10 +116,25 @@ export default function RootNavigator({
                   packId,
                 })
               }
-              onOpenConference={(conferenceId) =>
-                navigation.navigate('Conference', {
+              onOpenClinicalChat={() =>
+                navigation.navigate('ClinicalChat', {
                   residentId: route.params.residentId,
-                  conferenceId,
+                })
+              }
+            />
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="ClinicalChat">
+          {({ navigation, route }) => (
+            <ClinicalChatScreen
+              actorId={session.actorId}
+              preferredLanguage={session.preferredLanguage}
+              residentId={route.params.residentId}
+              onBack={() => navigation.goBack()}
+              onOpenDocument={(documentId) =>
+                navigation.navigate('DocumentTranslation', {
+                  residentId: route.params.residentId,
+                  documentId,
                 })
               }
             />
@@ -109,7 +144,7 @@ export default function RootNavigator({
           {({ navigation, route }) => (
             <BriefingPackScreen
               actorId={session.actorId}
-              canCoordinate={session.discipline === 'coordinator'}
+              preferredLanguage={session.preferredLanguage}
               packId={route.params.packId}
               onBack={() => navigation.goBack()}
               onOpenDocument={(documentId) =>
@@ -118,23 +153,6 @@ export default function RootNavigator({
                   documentId,
                 })
               }
-              onOpenConference={(conferenceId) =>
-                navigation.navigate('Conference', {
-                  residentId: route.params.residentId,
-                  conferenceId,
-                })
-              }
-            />
-          )}
-        </Stack.Screen>
-        <Stack.Screen name="Conference">
-          {({ navigation, route }) => (
-            <ConferenceScreen
-              actorId={session.actorId}
-              actorDiscipline={session.discipline}
-              canCoordinate={session.discipline === 'coordinator'}
-              conferenceId={route.params.conferenceId}
-              onBack={() => navigation.goBack()}
             />
           )}
         </Stack.Screen>
@@ -153,6 +171,7 @@ export default function RootNavigator({
             <UploadDocumentScreen
               residentId={route.params.residentId}
               actorId={session.actorId}
+              preferredLanguage={session.preferredLanguage}
               onCancel={() => navigation.goBack()}
               onDraftReady={(draftId) =>
                 navigation.replace('DocumentReview', {
@@ -168,6 +187,7 @@ export default function RootNavigator({
             <DocumentReviewScreen
               draftId={route.params.draftId}
               actorId={session.actorId}
+              preferredLanguage={session.preferredLanguage}
               onCancel={() => navigation.goBack()}
               onFinished={() =>
                 navigation.navigate('ResidentHome', { residentId: route.params.residentId })

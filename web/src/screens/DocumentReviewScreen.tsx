@@ -18,7 +18,7 @@ import {
   fetchDraft,
   sourceUrl,
 } from '../api/client';
-import SafetyBanner from '../components/SafetyBanner';
+import { uiText } from '../i18n';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
   ClaimSet,
@@ -26,6 +26,7 @@ import type {
   DocumentMetadata,
   MedicationClaim,
   ObservationClaim,
+  Language,
 } from '../types';
 
 function editable(value: string | null): string {
@@ -49,11 +50,13 @@ function valueAtPath(root: Record<string, unknown>, fieldPath: string): unknown 
 export default function DocumentReviewScreen({
   draftId,
   actorId,
+  preferredLanguage,
   onCancel,
   onFinished,
 }: {
   draftId: string;
   actorId: string;
+  preferredLanguage: Language;
   onCancel: () => void;
   onFinished: () => void;
 }) {
@@ -156,20 +159,25 @@ export default function DocumentReviewScreen({
   if (!draft || !metadata || !claims) {
     return (
       <View style={styles.page}>
-        <SafetyBanner />
         <View accessibilityLiveRegion="polite" style={styles.loading}>
           {loadingError ? (
             <>
-              <Text style={styles.errorTitle}>Draft unavailable</Text>
+              <Text style={styles.errorTitle}>
+                {uiText(preferredLanguage, 'Draft unavailable', '无法打开草稿')}
+              </Text>
               <Text style={styles.errorText}>{loadingError}</Text>
               <Pressable accessibilityRole="button" onPress={onCancel} style={styles.secondaryButton}>
-                <Text style={styles.secondaryText}>Back to resident</Text>
+                <Text style={styles.secondaryText}>
+                  {uiText(preferredLanguage, 'Back to resident', '返回住民记录')}
+                </Text>
               </Pressable>
             </>
           ) : (
             <>
               <ActivityIndicator color={colors.primary} size="large" />
-              <Text style={styles.loadingText}>Preparing the review…</Text>
+              <Text style={styles.loadingText}>
+                {uiText(preferredLanguage, 'Preparing the review…', '正在准备审核…')}
+              </Text>
             </>
           )}
         </View>
@@ -184,45 +192,53 @@ export default function DocumentReviewScreen({
 
   return (
     <View style={styles.page}>
-      <SafetyBanner />
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onCancel} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to resident</Text>
+            <Text style={styles.backText}>
+              {uiText(preferredLanguage, '← Back to resident', '← 返回住民记录')}
+            </Text>
           </Pressable>
 
-          <Text style={styles.eyebrow}>HUMAN CONFIRMATION REQUIRED</Text>
+          <Text style={styles.eyebrow}>
+            {uiText(preferredLanguage, 'HUMAN CONFIRMATION REQUIRED', '需要人工确认')}
+          </Text>
           <Text accessibilityRole="header" style={typography.title}>
-            Check this capture before confirming
+            {uiText(preferredLanguage, 'Check this capture before confirming', '确认前请检查此记录')}
           </Text>
           <Text style={styles.intro}>
-            Edit anything that does not match the source. The extracted wording is not part of the resident record
-            until you confirm it.
+            {uiText(preferredLanguage, 'Edit anything that does not match the source. The extracted wording is not part of the resident record until you confirm it.', '请修改任何与来源不符的内容。在您确认前，提取的文字不会加入住民记录。')}
           </Text>
 
           {draft.uncertainSpans.length > 0 ? (
             <View accessibilityLiveRegion="polite" style={styles.uncertaintyBox}>
-              <Text style={styles.uncertaintyTitle}>Check {draft.uncertainSpans.length} unclear field</Text>
+              <Text style={styles.uncertaintyTitle}>
+                {uiText(preferredLanguage, `Check ${draft.uncertainSpans.length} unclear field`, `请检查 ${draft.uncertainSpans.length} 个不清晰字段`)}
+              </Text>
               {draft.uncertainSpans.map((span) => (
                 <Text key={span.fieldPath} style={styles.uncertaintyText}>
-                  Read as “{span.textAsRead}”. {span.reason}
+                  {uiText(preferredLanguage, 'Read as', '识别为')}“{span.textAsRead}”。{span.reason}
                 </Text>
               ))}
               <Text style={styles.uncertaintyStatus} testID="uncertainty-status">
                 {unresolved.length > 0
-                  ? 'Confirmation stays locked until this is corrected.'
-                  : 'Unclear field corrected. You can now confirm.'}
+                  ? uiText(preferredLanguage, 'Confirmation stays locked until this is corrected.', '在更正此字段前无法确认。')
+                  : uiText(preferredLanguage, 'Unclear field corrected. You can now confirm.', '不清晰字段已更正，现在可以确认。')}
               </Text>
             </View>
           ) : (
             <View style={styles.readyBox}>
-              <Text style={styles.readyText}>No low-confidence fields were found. Check every field anyway.</Text>
+              <Text style={styles.readyText}>
+                {uiText(preferredLanguage, 'No low-confidence fields were found. Check every field anyway.', '未发现低置信度字段。仍请检查每个字段。')}
+              </Text>
             </View>
           )}
 
           <View style={styles.twoColumn}>
             <View style={styles.sourceCard}>
-              <Text style={styles.sectionLabel}>SOURCE PREVIEW</Text>
+              <Text style={styles.sectionLabel}>
+                {uiText(preferredLanguage, 'SOURCE PREVIEW', '来源预览')}
+              </Text>
               <Text style={styles.sourceName}>{draft.originalFilename}</Text>
               {isImage ? (
                 <Image
@@ -250,7 +266,11 @@ export default function DocumentReviewScreen({
                 </Pressable>
               ) : null}
               <Text style={styles.rawLabel}>
-                {isAudio ? 'Transcript to confirm' : isTyped ? 'Typed observation' : 'Extracted wording to confirm'}
+                {isAudio
+                  ? uiText(preferredLanguage, 'Transcript to confirm', '待确认转录文字')
+                  : isTyped
+                    ? uiText(preferredLanguage, 'Typed observation', '文字观察')
+                    : uiText(preferredLanguage, 'Extracted wording to confirm', '待确认提取文字')}
               </Text>
               <TextInput
                 accessibilityLabel="Captured wording or transcript"
@@ -275,7 +295,9 @@ export default function DocumentReviewScreen({
 
             <View style={styles.reviewColumn}>
               <View style={styles.claimCard}>
-                <Text style={styles.sectionLabel}>CAPTURE DETAILS</Text>
+                <Text style={styles.sectionLabel}>
+                  {uiText(preferredLanguage, 'CAPTURE DETAILS', '记录详情')}
+                </Text>
                 <Text style={styles.label}>Provider or clinic</Text>
                 <TextInput
                   accessibilityLabel="Provider or clinic"
@@ -532,7 +554,9 @@ export default function DocumentReviewScreen({
               onPress={discard}
               style={styles.discardButton}
             >
-              <Text style={styles.discardText}>Discard draft</Text>
+              <Text style={styles.discardText}>
+                {uiText(preferredLanguage, 'Discard draft', '丢弃草稿')}
+              </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -552,7 +576,9 @@ export default function DocumentReviewScreen({
                   (submitting || unresolved.length > 0) && styles.confirmTextDisabled,
                 ]}
               >
-                {submitting ? 'Confirming…' : 'Confirm capture'}
+                {submitting
+                  ? uiText(preferredLanguage, 'Confirming…', '正在确认…')
+                  : uiText(preferredLanguage, 'Confirm capture', '确认记录')}
               </Text>
             </Pressable>
           </View>

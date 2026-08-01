@@ -149,7 +149,7 @@ async function openAsCoordinator(page: Page, residentId: string) {
   await page.getByTestId(`resident-card-${residentId}`).click();
 }
 
-test('Resident A exposes exactly the planted dose and interaction signals', async ({
+test('Resident A briefing exposes exactly the planted dose and interaction signals', async ({
   page,
   request,
 }) => {
@@ -177,13 +177,13 @@ test('Resident A exposes exactly the planted dose and interaction signals', asyn
   }
 
   await openAsCoordinator(page, 'resident-a-medication');
-  await page.getByTestId('run-reconciliation').click();
-  await expect(page.getByTestId('reconciliation-status')).toContainText('COMPARED');
+  await page.getByTestId('generate-briefing-pack').click();
+  await expect(page.getByText('SAVED PRE-CONFERENCE SNAPSHOT')).toBeVisible();
   await expect(
-    page.getByTestId('reconciliation-signals').locator('[data-testid^="signal-"]')
+    page.locator('[data-testid^="briefing-signal-"]')
   ).toHaveCount(2);
-  const interaction = page.getByTestId('signal-possible_interaction');
-  const dose = page.getByTestId('signal-different_dose');
+  const interaction = page.getByTestId('briefing-signal-possible_interaction');
+  const dose = page.getByTestId('briefing-signal-different_dose');
   await expect(interaction).toContainText('Possible interaction to confirm');
   await expect(interaction).toContainText('Apixaban · 5 mg');
   await expect(interaction).toContainText('Ibuprofen · 200 mg');
@@ -191,16 +191,9 @@ test('Resident A exposes exactly the planted dose and interaction signals', asyn
   await expect(dose).toContainText('Different recorded doses');
   await expect(dose).toContainText('Apixaban · 2.5 mg');
 
-  await interaction.getByRole('button', { name: 'Mark reviewed' }).click();
-  await expect(page.getByTestId('signal-possible_interaction')).toContainText('REVIEWED');
-  await expect(
-    page
-      .getByTestId('signal-possible_interaction')
-      .getByText('Reviewed means discussed, not medically verified.')
-  ).toBeVisible();
 });
 
-test('Resident C exposes the planted cross-discipline weight follow-up signal', async ({
+test('Resident C briefing exposes the planted weight follow-up signal', async ({
   page,
   request,
 }) => {
@@ -220,16 +213,16 @@ test('Resident C exposes the planted cross-discipline weight follow-up signal', 
   });
 
   await openAsCoordinator(page, 'resident-c-follow-up');
-  await page.getByTestId('run-reconciliation').click();
-  await expect(page.getByTestId('reconciliation-status')).toContainText('COMPARED');
+  await page.getByTestId('generate-briefing-pack').click();
+  await expect(page.getByText('SAVED PRE-CONFERENCE SNAPSHOT')).toBeVisible();
   await expect(
-    page.getByTestId('reconciliation-signals').locator('[data-testid^="signal-"]')
+    page.locator('[data-testid^="briefing-signal-"]')
   ).toHaveCount(1);
-  const signal = page.getByTestId('signal-weight_loss_without_follow_up');
+  const signal = page.getByTestId('briefing-signal-weight_loss_without_follow_up');
   await expect(signal).toContainText('Weight loss without a later RN or GP follow-up');
   await expect(signal).toContainText(
     'Unplanned weight loss of 3.2 kg since the last care conference.'
   );
-  await expect(signal).toContainText('Dietitian');
+  await expect(signal).toContainText('Dietetics');
   await expect(signal).toContainText('Can the RN or GP confirm');
 });

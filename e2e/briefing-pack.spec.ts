@@ -146,13 +146,17 @@ for (const [residentId, residentName] of [
     await openResident(page, residentId);
     await page.getByTestId('generate-briefing-pack').click();
     await expect(
-      page.getByText('SAVED CARE-CONFERENCE SNAPSHOT')
+      page.getByText('SAVED PRE-CONFERENCE SNAPSHOT')
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('heading', { name: residentName })).toBeVisible();
-    await expect(page.getByText('Changes since the previous conference')).toBeVisible();
-    await expect(page.getByText('Discipline-by-discipline summary')).toBeVisible();
-    await expect(page.getByText('Questions requiring team confirmation')).toBeVisible();
-    await expect(page.getByText('Source appendix')).toBeVisible();
+    await expect(page.getByTestId('briefing-ai-summary')).toBeVisible();
+    await expect(page.getByText('AI REPORT SUMMARY')).toBeVisible();
+    await expect(page.getByText('What looks positive')).toBeVisible();
+    await expect(page.getByText('Concerns and items needing attention')).toBeVisible();
+    await expect(page.getByText('Recent Confirmed Changes')).toBeVisible();
+    await expect(page.getByText('Summary by Discipline')).toBeVisible();
+    await expect(page.getByText('Questions Requiring Team Confirmation')).toBeVisible();
+    await expect(page.getByText('Source Appendix')).toBeVisible();
     await expect(page.getByText(/Capture (?:[a-f0-9]{8}|demo-)/).first()).toBeVisible();
 
     const packsResponse = await request.get(

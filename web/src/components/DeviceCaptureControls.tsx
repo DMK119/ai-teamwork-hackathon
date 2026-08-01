@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { colors, spacing, touchTarget, typography } from '../theme';
+import { uiText } from '../i18n';
+import type { Language } from '../types';
 
 const MAX_PHOTO_BYTES = 25 * 1024 * 1024;
 const MAX_AUDIO_BYTES = 10 * 1024 * 1024;
@@ -62,10 +64,12 @@ function useObjectUrl(file: File | null): string | null {
 
 export function PhotoCaptureInput({
   file,
+  language = 'en',
   disabled = false,
   onChange,
 }: {
   file: File | null;
+  language?: Language;
   disabled?: boolean;
   onChange: (file: File | null) => void;
 }) {
@@ -187,9 +191,11 @@ export function PhotoCaptureInput({
 
   return (
     <View style={styles.capturePanel}>
-      <Text style={styles.sectionTitle}>Take a photo now</Text>
+      <Text style={styles.sectionTitle}>
+        {uiText(language, 'Take a photo now', '现在拍照')}
+      </Text>
       <Text style={styles.helpText}>
-        Your browser will ask for camera access. The rear camera is preferred when available.
+        {uiText(language, 'Your browser will ask for camera access. The rear camera is preferred when available.', '浏览器将请求摄像头权限。如果可用，将优先使用后置摄像头。')}
       </Text>
 
       {cameraState === 'active' ? (
@@ -212,7 +218,9 @@ export function PhotoCaptureInput({
               style={[styles.primaryButton, (!cameraReady || disabled) && styles.disabledButton]}
               testID="take-photo"
             >
-              <Text style={styles.primaryButtonText}>Take photo</Text>
+              <Text style={styles.primaryButtonText}>
+                {uiText(language, 'Take photo', '拍照')}
+              </Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -224,7 +232,9 @@ export function PhotoCaptureInput({
               }}
               style={styles.secondaryButton}
             >
-              <Text style={styles.secondaryButtonText}>Close camera</Text>
+              <Text style={styles.secondaryButtonText}>
+                {uiText(language, 'Close camera', '关闭摄像头')}
+              </Text>
             </Pressable>
           </View>
         </>
@@ -240,7 +250,11 @@ export function PhotoCaptureInput({
           testID="start-camera"
         >
           <Text style={styles.primaryButtonText}>
-            {cameraState === 'requesting' ? 'Opening camera…' : file ? 'Retake with camera' : 'Open camera'}
+            {cameraState === 'requesting'
+              ? uiText(language, 'Opening camera…', '正在打开摄像头…')
+              : file
+                ? uiText(language, 'Retake with camera', '使用摄像头重拍')
+                : uiText(language, 'Open camera', '打开摄像头')}
           </Text>
         </Pressable>
       )}
@@ -253,7 +267,9 @@ export function PhotoCaptureInput({
             src={previewUrl}
             style={mediaStyle}
           />
-          <Text style={styles.selectedText}>Ready: {file.name}</Text>
+          <Text style={styles.selectedText}>
+            {uiText(language, 'Ready', '已准备')}: {file.name}
+          </Text>
         </View>
       ) : null}
 
@@ -264,7 +280,9 @@ export function PhotoCaptureInput({
       ) : null}
 
       <View style={styles.fallbackPanel}>
-        <Text style={styles.sectionTitle}>Or add an existing photo</Text>
+        <Text style={styles.sectionTitle}>
+          {uiText(language, 'Or add an existing photo', '或添加现有照片')}
+        </Text>
         <input
           accept=".jpg,.jpeg,.png,image/jpeg,image/png"
           aria-label="Choose capture source"
@@ -330,6 +348,7 @@ async function audioDuration(file: File): Promise<number> {
 export function VoiceRecorderInput({
   file,
   durationSeconds,
+  language = 'en',
   disabled = false,
   fileInputLabel,
   fileInputTestId,
@@ -338,6 +357,7 @@ export function VoiceRecorderInput({
 }: {
   file: File | null;
   durationSeconds: number | null;
+  language?: Language;
   disabled?: boolean;
   fileInputLabel: string;
   fileInputTestId: string;
@@ -505,15 +525,19 @@ export function VoiceRecorderInput({
 
   return (
     <View style={styles.capturePanel}>
-      <Text style={styles.sectionTitle}>Record a voice memo now</Text>
+      <Text style={styles.sectionTitle}>
+        {uiText(language, 'Record a voice memo now', '现在录制语音备忘')}
+      </Text>
       <Text style={styles.helpText}>
-        Your browser will ask for microphone access. Recording stops automatically at 60 seconds.
+        {uiText(language, 'Your browser will ask for microphone access. Recording stops automatically at 60 seconds.', '浏览器将请求麦克风权限。录音将在 60 秒后自动停止。')}
       </Text>
 
       {recorderState === 'recording' || recorderState === 'finishing' ? (
         <View style={styles.recordingPanel}>
           <Text accessibilityLiveRegion="polite" style={styles.recordingStatus}>
-            {recorderState === 'finishing' ? 'Finishing recording…' : 'Recording'} · {formatElapsed(elapsedSeconds)} / 01:00
+            {recorderState === 'finishing'
+              ? uiText(language, 'Finishing recording…', '正在完成录音…')
+              : uiText(language, 'Recording', '录音中')} · {formatElapsed(elapsedSeconds)} / 01:00
           </Text>
           <Pressable
             accessibilityRole="button"
@@ -522,7 +546,9 @@ export function VoiceRecorderInput({
             style={[styles.stopButton, recorderState === 'finishing' && styles.disabledButton]}
             testID={prefixed('stop-recording')}
           >
-            <Text style={styles.stopButtonText}>Stop recording</Text>
+            <Text style={styles.stopButtonText}>
+              {uiText(language, 'Stop recording', '停止录音')}
+            </Text>
           </Pressable>
         </View>
       ) : (
@@ -538,10 +564,10 @@ export function VoiceRecorderInput({
         >
           <Text style={styles.primaryButtonText}>
             {recorderState === 'requesting'
-              ? 'Starting microphone…'
+              ? uiText(language, 'Starting microphone…', '正在启动麦克风…')
               : file
-                ? 'Record again'
-                : 'Start recording'}
+                ? uiText(language, 'Record again', '重新录制')
+                : uiText(language, 'Start recording', '开始录音')}
           </Text>
         </Pressable>
       )}
@@ -556,8 +582,8 @@ export function VoiceRecorderInput({
             style={{ width: '100%' }}
           />
           <Text style={styles.selectedText}>
-            Ready: {file.name}
-            {durationSeconds ? ` · ${durationSeconds.toFixed(1)} seconds` : ''}
+            {uiText(language, 'Ready', '已准备')}: {file.name}
+            {durationSeconds ? ` · ${durationSeconds.toFixed(1)} ${uiText(language, 'seconds', '秒')}` : ''}
           </Text>
         </View>
       ) : null}
@@ -569,7 +595,9 @@ export function VoiceRecorderInput({
       ) : null}
 
       <View style={styles.fallbackPanel}>
-        <Text style={styles.sectionTitle}>Or add an existing voice memo</Text>
+        <Text style={styles.sectionTitle}>
+          {uiText(language, 'Or add an existing voice memo', '或添加现有语音备忘')}
+        </Text>
         <input
           accept=".wav,.mp3,.m4a,.webm,audio/wav,audio/mpeg,audio/mp4,audio/webm"
           aria-label={fileInputLabel}
@@ -582,7 +610,7 @@ export function VoiceRecorderInput({
         />
         {checkingFile ? (
           <Text accessibilityLiveRegion="polite" style={styles.helpText}>
-            Checking audio length…
+            {uiText(language, 'Checking audio length…', '正在检查音频时长…')}
           </Text>
         ) : null}
       </View>

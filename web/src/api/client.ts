@@ -6,20 +6,15 @@ import type {
   BriefingPack,
   BriefingPackResponse,
   BriefingPacksResponse,
-  ActionItem,
-  ActionItemResponse,
-  ActionItemStatus,
   CaptureContext,
   CaptureKind,
   CaseFileResponse,
+  ClinicalConversation,
+  ClinicalConversationResponse,
+  ClinicalConversationsResponse,
   ClaimSet,
-  Conference,
-  ConferenceActionProposal,
-  ConferenceDecisionProposal,
-  ConferenceNoteKind,
-  ConferenceResponse,
-  ConferencesResponse,
   ConfirmedDocument,
+  CreateResidentInput,
   DemoActor,
   DocumentDraft,
   DocumentMetadata,
@@ -34,7 +29,6 @@ import type {
   TranslationRecord,
   TranslationResponse,
   ResidentCaseFile,
-  ReconciliationFlagStatus,
   ReconciliationResponse,
   ReconciliationRun,
   ResidentSummary,
@@ -61,12 +55,64 @@ export async function fetchResidents(actorId: string): Promise<Resident[]> {
   return data.residents;
 }
 
+export async function createResident(
+  input: CreateResidentInput,
+  actorId: string
+): Promise<Resident> {
+  const { data } = await api.post<ResidentResponse>(
+    '/api/residents',
+    input,
+    actorConfig(actorId)
+  );
+  return data.resident;
+}
+
+export async function removeResident(residentId: string, actorId: string): Promise<void> {
+  await api.delete(`/api/residents/${residentId}`, actorConfig(actorId));
+}
+
 export async function fetchResident(residentId: string, actorId: string): Promise<Resident> {
   const { data } = await api.get<ResidentResponse>(
     `/api/residents/${residentId}`,
     actorConfig(actorId)
   );
   return data.resident;
+}
+
+export async function fetchClinicalConversations(
+  residentId: string,
+  actorId: string
+): Promise<ClinicalConversation[]> {
+  const { data } = await api.get<ClinicalConversationsResponse>(
+    `/api/residents/${residentId}/conversations`,
+    actorConfig(actorId)
+  );
+  return data.conversations;
+}
+
+export async function createClinicalConversation(
+  residentId: string,
+  actorId: string
+): Promise<ClinicalConversation> {
+  const { data } = await api.post<ClinicalConversationResponse>(
+    `/api/residents/${residentId}/conversations`,
+    {},
+    actorConfig(actorId)
+  );
+  return data.conversation;
+}
+
+export async function askClinicalAgent(
+  conversationId: string,
+  question: string,
+  actorId: string
+): Promise<ClinicalConversation> {
+  const { data } = await api.post<ClinicalConversationResponse>(
+    `/api/conversations/${conversationId}/messages`,
+    { question },
+    { ...actorConfig(actorId), timeout: 60_000 }
+  );
+  return data.conversation;
 }
 
 export function sourceUrl(relativeUrl: string): string {
@@ -118,18 +164,6 @@ export async function runReconciliation(
   return data.reconciliation;
 }
 
-export async function updateReconciliationFlag(
-  flagId: string,
-  status: ReconciliationFlagStatus,
-  actorId: string
-): Promise<void> {
-  await api.patch(
-    `/api/reconciliation-flags/${flagId}`,
-    { status },
-    actorConfig(actorId)
-  );
-}
-
 export async function fetchBriefingPacks(
   residentId: string,
   actorId: string
@@ -162,110 +196,6 @@ export async function fetchBriefingPack(
     actorConfig(actorId)
   );
   return data.briefingPack;
-}
-
-export async function fetchConferences(
-  residentId: string,
-  actorId: string
-): Promise<Conference[]> {
-  const { data } = await api.get<ConferencesResponse>(
-    `/api/residents/${residentId}/conferences`,
-    actorConfig(actorId)
-  );
-  return data.conferences;
-}
-
-export async function startConference(
-  residentId: string,
-  actorId: string,
-  briefingPackId: string | null = null
-): Promise<Conference> {
-  const { data } = await api.post<ConferenceResponse>(
-    `/api/residents/${residentId}/conferences`,
-    { briefingPackId },
-    actorConfig(actorId)
-  );
-  return data.conference;
-}
-
-export async function fetchConference(
-  conferenceId: string,
-  actorId: string
-): Promise<Conference> {
-  const { data } = await api.get<ConferenceResponse>(
-    `/api/conferences/${conferenceId}`,
-    actorConfig(actorId)
-  );
-  return data.conference;
-}
-
-export async function processConferenceNotes({
-  conferenceId,
-  actorId,
-  noteKind,
-  typedNotes,
-  mediaDurationSeconds,
-  file,
-}: {
-  conferenceId: string;
-  actorId: string;
-  noteKind: ConferenceNoteKind;
-  typedNotes: string | null;
-  mediaDurationSeconds: number | null;
-  file: File | null;
-}): Promise<Conference> {
-  const form = new FormData();
-  form.append('noteKind', noteKind);
-  if (typedNotes) form.append('typedNotes', typedNotes);
-  if (mediaDurationSeconds !== null) {
-    form.append('mediaDurationSeconds', String(mediaDurationSeconds));
-  }
-  if (file) form.append('file', file, file.name);
-  const { data } = await api.post<ConferenceResponse>(
-    `/api/conferences/${conferenceId}/process-notes`,
-    form,
-    actorConfig(actorId)
-  );
-  return data.conference;
-}
-
-export async function confirmConferenceOutcomes({
-  conferenceId,
-  actorId,
-  correctedNotes,
-  decisions,
-  actionItems,
-  resolvedUncertainties,
-}: {
-  conferenceId: string;
-  actorId: string;
-  correctedNotes: string;
-  decisions: ConferenceDecisionProposal[];
-  actionItems: ConferenceActionProposal[];
-  resolvedUncertainties: Array<{
-    fieldPath: string;
-    correctedValue: string;
-  }>;
-}): Promise<Conference> {
-  const { data } = await api.post<ConferenceResponse>(
-    `/api/conferences/${conferenceId}/confirm-outcomes`,
-    { correctedNotes, decisions, actionItems, resolvedUncertainties },
-    actorConfig(actorId)
-  );
-  return data.conference;
-}
-
-export async function updateActionItemStatus(
-  actionItemId: string,
-  actorId: string,
-  status: ActionItemStatus
-): Promise<ActionItem> {
-  const { data } = await api.patch<ActionItemResponse>(
-    `/api/action-items/${actionItemId}`,
-    { status },
-    actorConfig(actorId)
-  );
-  return data.actionItem;
 }
 
 export async function openBriefingPackPdf(

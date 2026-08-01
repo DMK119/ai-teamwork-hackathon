@@ -16,17 +16,13 @@ import {
   translateDocument,
 } from '../api/client';
 import LanguagePicker from '../components/LanguagePicker';
-import SafetyBanner from '../components/SafetyBanner';
+import { languageLabel, uiText } from '../i18n';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
   ConfirmedDocument,
   Language,
   TranslationRecord,
 } from '../types';
-
-function languageName(language: Language): string {
-  return language === 'zh-CN' ? '简体中文' : 'English';
-}
 
 function observationLabel(category: string): string {
   return category.replaceAll('_', ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
@@ -40,6 +36,7 @@ function SourcePair({
   sourcePage,
   sourceBlockIds,
   preservedDetails,
+  language,
 }: {
   label: string;
   originalWording: string;
@@ -48,19 +45,24 @@ function SourcePair({
   sourcePage: number | null;
   sourceBlockIds: string[];
   preservedDetails?: string[];
+  language: Language;
 }) {
   return (
     <View style={styles.claimCard}>
       <Text style={styles.claimLabel}>{label}</Text>
       <View style={styles.pair}>
         <View style={styles.pairColumn}>
-          <Text style={styles.columnLabel}>ORIGINAL WORDING</Text>
+          <Text style={styles.columnLabel}>
+            {uiText(language, 'ORIGINAL WORDING', '原文')}
+          </Text>
           <Text selectable style={styles.originalText}>
             {originalWording}
           </Text>
         </View>
         <View style={[styles.pairColumn, styles.explanationColumn]}>
-          <Text style={styles.columnLabel}>PLAIN-LANGUAGE EXPLANATION</Text>
+          <Text style={styles.columnLabel}>
+            {uiText(language, 'PLAIN-LANGUAGE EXPLANATION', '简明解释')}
+          </Text>
           {preservedDetails?.map((detail) => (
             <Text key={detail} selectable style={styles.preservedDetail}>
               {detail}
@@ -70,8 +72,8 @@ function SourcePair({
         </View>
       </View>
       <Text style={styles.sourceReference}>
-        Source claim {claimId}
-        {sourcePage !== null ? ` · page ${sourcePage + 1}` : ''}
+        {uiText(language, 'Source claim', '来源声明')} {claimId}
+        {sourcePage !== null ? ` · ${uiText(language, 'page', '第')} ${sourcePage + 1}` : ''}
         {sourceBlockIds.length > 0 ? ` · ${sourceBlockIds.join(', ')}` : ''}
       </Text>
     </View>
@@ -136,20 +138,25 @@ export default function DocumentTranslationScreen({
   if (!document) {
     return (
       <View style={styles.page}>
-        <SafetyBanner />
         <View accessibilityLiveRegion="polite" style={styles.loadingState}>
           {loadError ? (
             <>
-              <Text style={styles.errorTitle}>Document unavailable</Text>
+              <Text style={styles.errorTitle}>
+                {uiText(language, 'Document unavailable', '无法打开文件')}
+              </Text>
               <Text style={styles.errorText}>{loadError}</Text>
               <Pressable accessibilityRole="button" onPress={onBack} style={styles.outlineButton}>
-                <Text style={styles.outlineButtonText}>Back to resident</Text>
+                <Text style={styles.outlineButtonText}>
+                  {uiText(language, 'Back to resident', '返回住民记录')}
+                </Text>
               </Pressable>
             </>
           ) : (
             <>
               <ActivityIndicator color={colors.primary} size="large" />
-              <Text style={styles.loadingText}>Opening confirmed source…</Text>
+              <Text style={styles.loadingText}>
+                {uiText(language, 'Opening confirmed source…', '正在打开已确认来源…')}
+              </Text>
             </>
           )}
         </View>
@@ -159,14 +166,18 @@ export default function DocumentTranslationScreen({
 
   return (
     <View style={styles.page}>
-      <SafetyBanner />
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to resident</Text>
+            <Text style={styles.backText}>
+              {uiText(language, '← Back to resident', '← 返回住民记录')}
+            </Text>
           </Pressable>
 
-          <Text style={styles.eyebrow}>CONFIRMED SOURCE · REVISION {document.revision}</Text>
+          <Text style={styles.eyebrow}>
+            {uiText(language, 'CONFIRMED SOURCE', '已确认来源')} ·{' '}
+            {uiText(language, 'REVISION', '修订版')} {document.revision}
+          </Text>
           <Text accessibilityRole="header" style={typography.title}>
             {document.originalFilename}
           </Text>
@@ -178,10 +189,8 @@ export default function DocumentTranslationScreen({
 
           <View style={styles.sourceHeader}>
             <View style={styles.sourceCopy}>
-              <Text style={typography.subtitle}>Source-backed explanation</Text>
-              <Text style={styles.intro}>
-                Original wording stays beside the explanation. Medicine names, doses, dates, units,
-                and measured values are copied from confirmed claims without translation.
+              <Text style={typography.subtitle}>
+                {uiText(language, 'Source-Backed Explanation', '有来源依据的解释')}
               </Text>
             </View>
             <Pressable
@@ -189,46 +198,51 @@ export default function DocumentTranslationScreen({
               onPress={() => Linking.openURL(sourceUrl(document.sourceFileUrl))}
               style={styles.outlineButton}
             >
-              <Text style={styles.outlineButtonText}>Open original source ↗</Text>
+              <Text style={styles.outlineButtonText}>
+                {uiText(language, 'Open original source ↗', '打开原始来源 ↗')}
+              </Text>
             </Pressable>
           </View>
 
           <View style={styles.languagePanel} testID="document-language-picker">
             <View style={styles.languageCopy}>
-              <Text style={styles.panelLabel}>EXPLANATION LANGUAGE</Text>
-              <Text style={styles.languageValue}>{languageName(language)}</Text>
+              <Text style={styles.panelLabel}>
+                {uiText(language, 'EXPLANATION LANGUAGE', '解释语言')}
+              </Text>
+              <Text style={styles.languageValue}>{languageLabel(language)}</Text>
             </View>
             <LanguagePicker compact value={language} onChange={changeLanguage} />
           </View>
 
           {translationError ? (
             <View accessibilityLiveRegion="polite" style={styles.errorBox}>
-              <Text style={styles.errorTitle}>Explanation unavailable</Text>
+              <Text style={styles.errorTitle}>
+                {uiText(language, 'Explanation unavailable', '无法生成解释')}
+              </Text>
               <Text style={styles.errorText}>{translationError}</Text>
               <Pressable
                 accessibilityRole="button"
                 onPress={() => loadTranslation(language)}
                 style={styles.retryButton}
               >
-                <Text style={styles.retryText}>Try again</Text>
+                <Text style={styles.retryText}>{uiText(language, 'Try again', '重试')}</Text>
               </Pressable>
             </View>
           ) : loadingLanguage === language || !translation ? (
             <View accessibilityLiveRegion="polite" style={styles.translationLoading}>
               <ActivityIndicator color={colors.primary} size="large" />
               <Text style={styles.loadingText}>
-                Creating the {languageName(language)} explanation…
+                {uiText(language, `Creating the ${languageLabel(language)} explanation…`, '正在生成简体中文解释…')}
               </Text>
             </View>
           ) : (
             <>
               <View style={styles.translationNotice}>
                 <Text style={styles.translationNoticeTitle}>
-                  Explanation only · Confirm questions with a doctor or pharmacist
+                  {uiText(language, 'Explanation only · Confirm questions with a doctor or pharmacist', '仅供解释 · 问题请向医生或药剂师确认')}
                 </Text>
                 <Text style={styles.translationNoticeText}>
-                  Every section below cites the confirmed claim it came from. No diagnosis or medicine
-                  change has been added.
+                  {uiText(language, 'Every section below cites the confirmed claim it came from. No diagnosis or medicine change has been added.', '以下每一部分都标明其已确认的来源。未添加诊断或用药更改建议。')}
                 </Text>
               </View>
 
@@ -238,7 +252,8 @@ export default function DocumentTranslationScreen({
                     claimId={item.claimId}
                     explanation={item.explanation}
                     key={item.claimId}
-                    label={`Medicine ${index + 1}`}
+                    label={uiText(language, `Medicine ${index + 1}`, `药品 ${index + 1}`)}
+                    language={language}
                     originalWording={item.originalWording}
                     preservedDetails={[
                       item.nameAsWritten,
@@ -254,10 +269,11 @@ export default function DocumentTranslationScreen({
                     claimId={item.claimId}
                     explanation={item.explanation}
                     key={item.claimId}
-                    label={`Care instruction ${index + 1}`}
+                    label={uiText(language, `Care instruction ${index + 1}`, `照护指示 ${index + 1}`)}
+                    language={language}
                     originalWording={item.originalWording}
                     preservedDetails={
-                      item.dueDateAsWritten ? [`Due date: ${item.dueDateAsWritten}`] : undefined
+                      item.dueDateAsWritten ? [`${uiText(language, 'Due date', '截止日期')}: ${item.dueDateAsWritten}`] : undefined
                     }
                     sourceBlockIds={item.sourceBlockIds}
                     sourcePage={item.sourcePage}
@@ -268,7 +284,8 @@ export default function DocumentTranslationScreen({
                     claimId={item.claimId}
                     explanation={item.explanation}
                     key={item.claimId}
-                    label={`Lab result ${index + 1}`}
+                    label={uiText(language, `Lab result ${index + 1}`, `化验结果 ${index + 1}`)}
+                    language={language}
                     originalWording={item.originalWording}
                     preservedDetails={[
                       item.testNameAsWritten,
@@ -287,7 +304,8 @@ export default function DocumentTranslationScreen({
                     claimId={item.claimId}
                     explanation={item.explanation}
                     key={item.claimId}
-                    label={`${observationLabel(item.category)} observation ${index + 1}`}
+                    label={uiText(language, `${observationLabel(item.category)} observation ${index + 1}`, `观察记录 ${index + 1}`)}
+                    language={language}
                     originalWording={item.originalWording}
                     preservedDetails={[
                       [item.valueAsWritten, item.unitAsWritten].filter(Boolean).join(' '),
@@ -300,11 +318,13 @@ export default function DocumentTranslationScreen({
               </View>
 
               <View style={styles.developmentSignal}>
-                <Text style={styles.developmentLabel}>DEVELOPMENT SIGNAL</Text>
+                <Text style={styles.developmentLabel}>
+                  {uiText(language, 'DEVELOPMENT SIGNAL', '开发指标')}
+                </Text>
                 <Text style={styles.developmentText}>
                   {language === 'en'
                     ? `English readability grade ${translation.readabilityGrade?.toFixed(1) ?? 'not available'} · target 6–7`
-                    : 'English readability formulas are not applied to Chinese.'}
+                    : '中文不适用英语可读性计算公式。'}
                 </Text>
               </View>
             </>

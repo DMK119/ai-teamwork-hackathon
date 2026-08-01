@@ -61,25 +61,16 @@ test('core staff screens pass Axe and remain keyboard operable', async ({
   await expect(page.getByRole('heading', { name: 'George Patel' })).toBeVisible();
   await expectNoAxeViolations(page, 'resident profile and case file');
 
-  const conferenceCard = page
-    .locator('[data-testid^="conference-card-"]')
-    .first();
-  await conferenceCard.focus();
-  await page.keyboard.press('Enter');
-  await expect(
-    page.getByTestId('conference-status')
-  ).toHaveText('CONFIRMED CONFERENCE OUTCOMES');
-  await expectNoAxeViolations(page, 'confirmed conference outcomes');
 });
 
-test('caregiver translation and capture review screens pass Axe', async ({
+test('family translation and capture review screens pass Axe', async ({
   page,
 }) => {
   await page.goto('/');
-  await page.getByTestId('mode-caregiver').click();
+  await page.getByTestId('mode-self').click();
   await page.getByTestId('language-zh-CN').click();
-  await page.getByRole('button', { name: 'View people I support' }).click();
-  await expectNoAxeViolations(page, 'linked resident list');
+  await page.getByRole('button', { name: '打开照护仪表板' }).click();
+  await expectNoAxeViolations(page, 'self and family dashboard');
 
   await page.getByTestId('resident-card-resident-b-translation').click();
   await page
@@ -88,29 +79,22 @@ test('caregiver translation and capture review screens pass Axe', async ({
   await expect(page.getByTestId('translation-zh-CN')).toBeVisible();
   await expectNoAxeViolations(page, 'source-backed translated record');
 
-  await page.getByRole('button', { name: 'Back to resident' }).click();
-  await page.getByRole('button', { name: 'Capture observation' }).click();
+  await page.getByRole('button', { name: '返回住民记录' }).click();
+  await page.getByRole('button', { name: '记录观察' }).click();
   await expect(
-    page.getByRole('heading', { name: 'Capture an observation' })
+    page.getByRole('heading', { name: '记录一项观察' })
   ).toBeVisible();
   await expectNoAxeViolations(page, 'observation capture');
 });
 
-test('status and selection meaning is exposed in text and semantics', async ({
+test('case-file selection meaning is exposed in text and semantics', async ({
   page,
 }) => {
   await openCoordinatorWorkspace(page);
   await page.getByTestId('resident-card-resident-a-medication').click();
 
-  await expect(page.getByTestId('reconciliation-status')).toContainText(
-    'COMPARED'
-  );
-  await expect(page.getByTestId('signal-possible_interaction')).toContainText(
-    /OPEN|REVIEWED/
-  );
-  await expect(
-    page.getByTestId('signal-possible_interaction')
-  ).toContainText('Possible interaction to confirm');
+  await expect(page.getByText('Cross-discipline signals')).toHaveCount(0);
+  await expect(page.getByText('Conference outcomes')).toHaveCount(0);
 
   await page.getByTestId('case-file-filter-general_practice').click();
   await expect(

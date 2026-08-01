@@ -14,30 +14,33 @@ import {
   PhotoCaptureInput,
   VoiceRecorderInput,
 } from '../components/DeviceCaptureControls';
-import SafetyBanner from '../components/SafetyBanner';
+import { uiText } from '../i18n';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
   CaptureContext,
   CaptureKind,
   DocumentMetadata,
   DocumentType,
+  Language,
 } from '../types';
 
 const CAPTURE_OPTIONS: Array<{
   kind: CaptureKind;
   label: string;
   description: string;
+  labelZh: string;
+  descriptionZh: string;
 }> = [
-  { kind: 'photo', label: 'Take or add photo', description: 'Handwriting, chart, or whiteboard' },
-  { kind: 'voice', label: 'Voice memo', description: 'A short update, up to 60 seconds' },
-  { kind: 'typed', label: 'Type a note', description: 'A quick observation in your own words' },
-  { kind: 'document', label: 'Add a file', description: 'PDF or DOCX care document' },
+  { kind: 'photo', label: 'Take or add photo', description: 'Handwriting, chart, or whiteboard', labelZh: '拍摄或添加照片', descriptionZh: '手写笔记、图表或白板' },
+  { kind: 'voice', label: 'Voice memo', description: 'A short update, up to 60 seconds', labelZh: '语音备忘', descriptionZh: '最长 60 秒的简短更新' },
+  { kind: 'typed', label: 'Type a note', description: 'A quick observation in your own words', labelZh: '输入笔记', descriptionZh: '用自己的话快速记录观察' },
+  { kind: 'document', label: 'Add a file', description: 'PDF or DOCX care document', labelZh: '添加文件', descriptionZh: 'PDF 或 DOCX 照护文件' },
 ];
 
-const PHOTO_CONTEXTS: Array<{ value: CaptureContext; label: string }> = [
-  { value: 'handwritten_note', label: 'Handwritten note' },
-  { value: 'medication_chart', label: 'Medication chart' },
-  { value: 'whiteboard', label: 'Whiteboard' },
+const PHOTO_CONTEXTS: Array<{ value: CaptureContext; label: string; labelZh: string }> = [
+  { value: 'handwritten_note', label: 'Handwritten note', labelZh: '手写笔记' },
+  { value: 'medication_chart', label: 'Medication chart', labelZh: '用药图表' },
+  { value: 'whiteboard', label: 'Whiteboard', labelZh: '白板' },
 ];
 
 const DOCUMENT_TYPES: Array<{ value: DocumentType; label: string }> = [
@@ -70,11 +73,13 @@ function defaultContext(kind: CaptureKind): CaptureContext {
 export default function UploadDocumentScreen({
   residentId,
   actorId,
+  preferredLanguage,
   onCancel,
   onDraftReady,
 }: {
   residentId: string;
   actorId: string;
+  preferredLanguage: Language;
   onCancel: () => void;
   onDraftReady: (draftId: string) => void;
 }) {
@@ -144,20 +149,22 @@ export default function UploadDocumentScreen({
 
   return (
     <View style={styles.page}>
-      <SafetyBanner />
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onCancel} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to resident</Text>
+            <Text style={styles.backText}>
+              {uiText(preferredLanguage, '← Back to resident', '← 返回住民记录')}
+            </Text>
           </Pressable>
 
-          <Text style={styles.eyebrow}>IN-THE-MOMENT CAPTURE</Text>
+          <Text style={styles.eyebrow}>
+            {uiText(preferredLanguage, 'IN-THE-MOMENT CAPTURE', '随手记录')}
+          </Text>
           <Text accessibilityRole="header" style={typography.title}>
-            Capture an observation
+            {uiText(preferredLanguage, 'Capture an observation', '记录一项观察')}
           </Text>
           <Text style={styles.intro}>
-            Add what you saw or heard while it is fresh. Nothing enters the resident’s case file
-            until a person reviews and confirms it.
+            {uiText(preferredLanguage, 'Add what you saw or heard while it is fresh. Nothing enters the resident’s case file until a person reviews and confirms it.', '趁记忆清晰时记下您看到或听到的情况。所有内容须经人工审核并确认后，才会加入住民照护档案。')}
           </Text>
 
           <View style={styles.optionGrid}>
@@ -172,8 +179,12 @@ export default function UploadDocumentScreen({
                   style={[styles.optionCard, selected && styles.optionCardSelected]}
                   testID={`capture-kind-${option.kind}`}
                 >
-                  <Text style={styles.optionTitle}>{option.label}</Text>
-                  <Text style={styles.optionDescription}>{option.description}</Text>
+                  <Text style={styles.optionTitle}>
+                    {uiText(preferredLanguage, option.label, option.labelZh)}
+                  </Text>
+                  <Text style={styles.optionDescription}>
+                    {uiText(preferredLanguage, option.description, option.descriptionZh)}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -182,7 +193,9 @@ export default function UploadDocumentScreen({
           <View style={styles.card}>
             {captureKind === 'photo' ? (
               <>
-                <Text style={styles.label}>What is in the photo?</Text>
+                <Text style={styles.label}>
+                  {uiText(preferredLanguage, 'What is in the photo?', '照片中是什么？')}
+                </Text>
                 <View style={styles.contextRow}>
                   {PHOTO_CONTEXTS.map((option) => (
                     <Pressable
@@ -196,7 +209,9 @@ export default function UploadDocumentScreen({
                       ]}
                       testID={`capture-context-${option.value}`}
                     >
-                      <Text style={styles.contextText}>{option.label}</Text>
+                      <Text style={styles.contextText}>
+                        {uiText(preferredLanguage, option.label, option.labelZh)}
+                      </Text>
                     </Pressable>
                   ))}
                 </View>
@@ -205,7 +220,9 @@ export default function UploadDocumentScreen({
 
             {captureKind === 'document' ? (
               <>
-                <Text style={styles.label}>Document type</Text>
+                <Text style={styles.label}>
+                  {uiText(preferredLanguage, 'Document type', '文件类型')}
+                </Text>
                 <select
                   aria-label="Document type"
                   data-testid="document-type"
@@ -226,7 +243,9 @@ export default function UploadDocumentScreen({
 
             {captureKind === 'typed' ? (
               <>
-                <Text style={styles.label}>Observation</Text>
+                <Text style={styles.label}>
+                  {uiText(preferredLanguage, 'Observation', '观察内容')}
+                </Text>
                 <TextInput
                   accessibilityLabel="Typed observation"
                   multiline
@@ -239,11 +258,12 @@ export default function UploadDocumentScreen({
                 />
               </>
             ) : captureKind === 'photo' ? (
-              <PhotoCaptureInput file={file} onChange={setFile} />
+              <PhotoCaptureInput file={file} language={preferredLanguage} onChange={setFile} />
             ) : captureKind === 'voice' ? (
               <VoiceRecorderInput
                 durationSeconds={mediaDurationSeconds}
                 file={file}
+                language={preferredLanguage}
                 fileInputLabel="Choose capture source"
                 fileInputTestId="capture-file"
                 onChange={(nextFile, duration) => {
@@ -253,7 +273,9 @@ export default function UploadDocumentScreen({
               />
             ) : (
               <>
-                <Text style={styles.label}>PDF or DOCX · up to 25 MB</Text>
+                <Text style={styles.label}>
+                  {uiText(preferredLanguage, 'PDF or DOCX · up to 25 MB', 'PDF 或 DOCX · 最大 25 MB')}
+                </Text>
                 <input
                   accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
                   aria-label="Choose capture source"
@@ -268,7 +290,9 @@ export default function UploadDocumentScreen({
 
             <View style={styles.fieldGrid}>
               <View style={styles.field}>
-                <Text style={styles.label}>Service or provider (optional)</Text>
+                <Text style={styles.label}>
+                  {uiText(preferredLanguage, 'Service or provider (optional)', '服务或提供者（可选）')}
+                </Text>
                 <TextInput
                   accessibilityLabel="Service or provider"
                   onChangeText={setProvider}
@@ -279,7 +303,9 @@ export default function UploadDocumentScreen({
                 />
               </View>
               <View style={styles.field}>
-                <Text style={styles.label}>Date as written (optional)</Text>
+                <Text style={styles.label}>
+                  {uiText(preferredLanguage, 'Date as written (optional)', '原文日期（可选）')}
+                </Text>
                 <TextInput
                   accessibilityLabel="Date as written"
                   onChangeText={setDocumentDate}
@@ -309,17 +335,20 @@ export default function UploadDocumentScreen({
               {submitting ? (
                 <ActivityIndicator color={colors.primaryText} />
               ) : (
-                <Text style={styles.primaryText}>Process and review</Text>
+                <Text style={styles.primaryText}>
+                  {uiText(preferredLanguage, 'Process and review', '处理并审核')}
+                </Text>
               )}
             </Pressable>
             <Pressable accessibilityRole="button" onPress={onCancel} style={styles.secondaryButton}>
-              <Text style={styles.secondaryText}>Cancel</Text>
+              <Text style={styles.secondaryText}>
+                {uiText(preferredLanguage, 'Cancel', '取消')}
+              </Text>
             </Pressable>
           </View>
 
           <Text style={styles.boundary}>
-            Photos are read for visible wording only. The app never identifies a medicine from a
-            pill’s appearance. Voice and unclear handwriting must be checked against the source.
+            {uiText(preferredLanguage, 'Photos are read for visible wording only. The app never identifies a medicine from a pill’s appearance. Voice and unclear handwriting must be checked against the source.', '照片仅用于读取可见文字。应用不会根据药片外观识别药品。语音和模糊手写内容必须与来源核对。')}
           </Text>
         </View>
       </ScrollView>
