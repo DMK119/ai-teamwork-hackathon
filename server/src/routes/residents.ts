@@ -1,7 +1,12 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
+import { v4 as uuid } from 'uuid';
 
-import { DisciplineSchema, ResidentSchema } from '../contracts';
+import {
+  CreateResidentRequestSchema,
+  DisciplineSchema,
+  ResidentSchema,
+} from '../contracts';
 import { requireDemoActor, requireResidentAccess } from '../http/demoAccess';
 import { sendApiError } from '../http/errors';
 import { getConfirmedDocuments } from './documents';
@@ -84,6 +89,65 @@ function mapResident(row: ResidentRow) {
 export function createResidentsRouter(database: DatabaseSync): Router {
   const router = Router();
 
+  router.post('/', (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
+    const parsed = CreateResidentRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendApiError(response, {
+        status: 400,
+        code: 'INVALID_RESIDENT',
+        message: 'Enter a name, relationship, and location for the resident.',
+      });
+    }
+
+    const residentId = uuid();
+    const timestamp = new Date().toISOString();
+    const input = parsed.data;
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database
+        .prepare(
+          `INSERT INTO residents (
+            id, demo_key, display_name, description, preferred_language,
+            room_label, next_conference_at, created_at, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          residentId,
+          `custom-${residentId}`,
+          input.displayName,
+          input.description,
+          input.preferredLanguage,
+          input.roomLabel,
+          input.nextConferenceAt,
+          timestamp,
+          timestamp
+        );
+      database
+        .prepare(
+          `INSERT INTO resident_assignments (
+            actor_id, resident_id, relationship_label, created_at
+          ) VALUES (?, ?, ?, ?)`
+        )
+        .run(actor.id, residentId, input.relationshipLabel, timestamp);
+      database
+        .prepare(
+          `INSERT INTO activity_log (id, resident_id, actor_id, action, target_id, created_at)
+           VALUES (?, ?, ?, 'resident_added', ?, ?)`
+        )
+        .run(uuid(), residentId, actor.id, residentId, timestamp);
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+    const row = database
+      .prepare(`${RESIDENT_SELECT} WHERE ra.actor_id = ? AND r.id = ?`)
+      .get(actor.id, residentId) as unknown as ResidentRow;
+    return response.status(201).json({ resident: mapResident(row) });
+  });
+
   router.get('/', (request, response) => {
     const actor = requireDemoActor(database, request, response);
     if (!actor) return;
@@ -109,6 +173,45 @@ export function createResidentsRouter(database: DatabaseSync): Router {
       });
     }
     response.json({ resident: mapResident(row) });
+  });
+
+  router.delete('/:residentId', (request, response) => {
+    const actor = requireDemoActor(database, request, response);
+    if (!actor) return;
+    const { residentId } = request.params;
+    if (!requireResidentAccess(database, actor.id, residentId, response)) return;
+    const assignment = database
+      .prepare(
+        `SELECT relationship_label AS relationshipLabel
+         FROM resident_assignments
+         WHERE actor_id = ? AND resident_id = ?`
+      )
+      .get(actor.id, residentId) as { relationshipLabel: string } | undefined;
+    if (actor.mode === 'self' && assignment?.relationshipLabel === 'My record') {
+      return sendApiError(response, {
+        status: 403,
+        code: 'SELF_RECORD_REQUIRED',
+        message: 'Your own care record cannot be removed from this workspace.',
+      });
+    }
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database
+        .prepare('DELETE FROM resident_assignments WHERE actor_id = ? AND resident_id = ?')
+        .run(actor.id, residentId);
+      const remaining = database
+        .prepare('SELECT COUNT(*) AS count FROM resident_assignments WHERE resident_id = ?')
+        .get(residentId) as { count: number };
+      if (remaining.count === 0) {
+        database.prepare('DELETE FROM residents WHERE id = ?').run(residentId);
+      }
+      database.exec('COMMIT');
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+    return response.status(204).send();
   });
 
   router.get('/:residentId/activity', (request, response) => {

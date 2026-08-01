@@ -125,13 +125,13 @@ def display_datetime(value):
 
 def discipline_label(value):
     labels = {
-        "registered_nurse": "Registered nursing",
-        "general_practice": "General practice",
+        "registered_nurse": "Registered Nursing",
+        "general_practice": "General Practice",
         "dietetics": "Dietetics",
         "physiotherapy": "Physiotherapy",
         "pharmacy": "Pharmacy",
-        "coordinator": "Coordinator",
-        None: "Patient or caregiver",
+        "coordinator": "Care Coordination",
+        None: "Resident or Caregiver",
     }
     return labels.get(value, str(value).replace("_", " ").title())
 
@@ -139,11 +139,7 @@ def discipline_label(value):
 def citation_text(citations):
     labels = []
     for item in citations:
-        if item.get("sourceType", "capture") == "conference":
-            labels.append(
-                f"Conference {item.get('conferenceId')} / Outcome {item.get('conferenceItemId')}"
-            )
-        elif item.get("claimId"):
+        if item.get("claimId"):
             labels.append(
                 f"Capture {item.get('documentId')} / Claim {item.get('claimId')}"
             )
@@ -185,11 +181,11 @@ document = SimpleDocTemplate(
     rightMargin=18 * mm,
     topMargin=17 * mm,
     bottomMargin=20 * mm,
-    title=f"Care conference briefing - {pack['resident']['displayName']}",
+    title=f"Pre-conference briefing - {pack['resident']['displayName']}",
     author="Care Circle Translator",
 )
 story = []
-story.append(Paragraph("CARE CONFERENCE BRIEFING", styles["PackTitle"]))
+story.append(Paragraph("PRE-CONFERENCE BRIEFING", styles["PackTitle"]))
 story.append(
     Paragraph(
         f"<b>{safe(pack['resident']['displayName'])}</b> - "
@@ -199,14 +195,20 @@ story.append(
 )
 story.append(
     Paragraph(
-        f"Generated {safe(display_datetime(pack['generatedAt']))} | "
-        f"Next conference {safe(display_datetime(pack['resident'].get('nextConferenceAt')))}",
+        f"Generated {safe(display_datetime(pack['generatedAt']))}",
         styles["Citation"],
     )
 )
 story.append(Paragraph(safe(pack["summaryNotice"]), styles["Notice"]))
 
-story.append(Paragraph("Changes since the previous conference", styles["Section"]))
+story.append(Paragraph("AI report summary", styles["Section"]))
+story.append(Paragraph(safe(pack["aiSummary"]["overview"]), styles["BodyCare"]))
+story.append(Paragraph("What looks positive", styles["BodyCare"]))
+add_items(story, pack["aiSummary"]["positives"], "No clearly positive finding was identified in the available record.")
+story.append(Paragraph("Concerns and items needing attention", styles["BodyCare"]))
+add_items(story, pack["aiSummary"]["concerns"], "No concern was identified in the available record.")
+
+story.append(Paragraph("Recent confirmed changes", styles["Section"]))
 story.append(Paragraph(safe(pack["changesSincePreviousConference"]["sinceLabel"]), styles["Citation"]))
 add_items(story, pack["changesSincePreviousConference"]["items"])
 
@@ -240,20 +242,6 @@ for signal in pack["openSignals"]:
 
 story.append(Paragraph("Overdue and upcoming actions", styles["Section"]))
 add_items(story, pack["overdueAndUpcomingActions"], "No unconflicted action is recorded.")
-
-story.append(Paragraph("Previous conference decisions", styles["Section"]))
-add_items(
-    story,
-    pack.get("previousConferenceDecisions", []),
-    "No previous confirmed conference decision is recorded.",
-)
-
-story.append(Paragraph("Unfinished conference actions", styles["Section"]))
-add_items(
-    story,
-    pack.get("unfinishedConferenceActions", []),
-    "No unfinished confirmed conference action is recorded.",
-)
 
 story.append(Paragraph("Questions requiring team confirmation", styles["Section"]))
 add_items(story, pack["questionsForTeam"], "No open signal question is recorded.")

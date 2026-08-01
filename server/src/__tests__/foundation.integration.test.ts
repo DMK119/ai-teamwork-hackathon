@@ -45,7 +45,7 @@ describe('Care Circle foundation', () => {
       service: 'care-circle-translator',
       fixtureMode: true,
       mistralConfigured: false,
-      schemaVersion: 8,
+      schemaVersion: 9,
     });
     expect(JSON.stringify(response.body)).not.toContain('apiKey');
   });
@@ -67,12 +67,21 @@ describe('Care Circle foundation', () => {
       .get('/api/residents')
       .set('X-Demo-Actor-Id', 'self-demo')
       .expect(200);
-    expect(self.body.residents).toHaveLength(1);
-    expect(self.body.residents[0]).toMatchObject({
-      id: 'resident-a-medication',
-      displayName: 'Margaret Lewis',
-      roomLabel: 'Banksia · Room 12',
-    });
+    expect(self.body.residents).toHaveLength(4);
+    expect(self.body.residents).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'resident-a-medication',
+          displayName: 'Margaret Lewis',
+          roomLabel: 'Banksia · Room 12',
+          relationshipLabel: 'My record',
+        }),
+        expect.objectContaining({
+          id: 'resident-b-translation',
+          relationshipLabel: 'Family member',
+        }),
+      ])
+    );
 
     const caregiver = await request(app)
       .get('/api/residents')
@@ -97,8 +106,8 @@ describe('Care Circle foundation', () => {
     expect(noActor.body.error.code).toBe('DEMO_ACTOR_REQUIRED');
 
     const unassigned = await request(app)
-      .get('/api/residents/resident-b-translation')
-      .set('X-Demo-Actor-Id', 'self-demo')
+      .get('/api/residents/resident-a-medication')
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
       .expect(403);
     expect(unassigned.body).toEqual({
       error: {
@@ -133,6 +142,20 @@ describe('Care Circle foundation', () => {
 
     const missingRoute = await request(app).get('/api/legacy-route').expect(404);
     expect(missingRoute.body.error.code).toBe('ROUTE_NOT_FOUND');
+
+    const removedConferenceRoute = await request(app)
+      .post('/api/residents/resident-a-medication/conferences')
+      .set('X-Demo-Actor-Id', 'specialist-coordinator-demo')
+      .send({})
+      .expect(404);
+    expect(removedConferenceRoute.body.error.code).toBe('ROUTE_NOT_FOUND');
+
+    const removedOutcomeRoute = await request(app)
+      .post('/api/conferences/not-a-conference/process-notes')
+      .set('X-Demo-Actor-Id', 'specialist-coordinator-demo')
+      .send({})
+      .expect(404);
+    expect(removedOutcomeRoute.body.error.code).toBe('ROUTE_NOT_FOUND');
   });
 
   it('resets idempotently on consecutive runs', () => {

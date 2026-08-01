@@ -131,6 +131,13 @@ describe('source-backed care-conference briefing packs', () => {
       inputDocumentIds: [confirmed.id],
       reconciliationRunId: expect.any(String),
       summaryNotice: expect.stringContaining('Not medical advice'),
+      aiSummary: {
+        overview: expect.stringContaining('confirmed, timestamped record entries'),
+        positives: [],
+        concerns: [expect.objectContaining({ citations: expect.any(Array) })],
+        model: 'fixture-briefing-agent',
+        generatedAt: FIXED_NOW.toISOString(),
+      },
     });
     expect(JSON.stringify(pack.snapshot)).not.toContain(draftOnly.rawText);
     expect(pack.snapshot.openSignals).toEqual([
@@ -190,9 +197,15 @@ describe('source-backed care-conference briefing packs', () => {
   });
 
   it('enforces resident assignments for stored briefing packs', async () => {
+    database
+      .prepare(
+        `INSERT INTO demo_actors (id, display_name, mode, discipline, created_at)
+         VALUES ('unassigned-demo', 'Unauthorised visitor', 'self', NULL, ?)`
+      )
+      .run(FIXED_NOW.toISOString());
     const denied = await request(app())
       .get(`/api/residents/${RESIDENT_ID}/briefing-packs`)
-      .set('X-Demo-Actor-Id', 'self-demo')
+      .set('X-Demo-Actor-Id', 'unassigned-demo')
       .expect(403);
     expect(denied.body.error.code).toBe('RESIDENT_ACCESS_DENIED');
   });

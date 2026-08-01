@@ -221,8 +221,8 @@ describe('in-the-moment capture API', () => {
   it('rejects a capture for a resident outside the selected assignment', async () => {
     const denied = await request(app())
       .post('/api/captures/ingest')
-      .set('X-Demo-Actor-Id', 'self-demo')
-      .field('residentId', 'resident-d-uncertainty')
+      .set('X-Demo-Actor-Id', 'caregiver-demo')
+      .field('residentId', 'resident-a-medication')
       .field('captureKind', 'typed')
       .field('captureContext', 'typed_observation')
       .field('typedText', 'Synthetic observation.')

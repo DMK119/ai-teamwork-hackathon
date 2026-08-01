@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:unit": "vitest run src/__tests__/contracts.test.ts src/__tests__/translation.test.ts src/__tests__/reconciliation.test.ts",
-    "test:integration": "vitest run src/__tests__/foundation.integration.test.ts src/__tests__/documents.integration.test.ts src/__tests__/captures.integration.test.ts src/__tests__/case-file.integration.test.ts src/__tests__/translations.integration.test.ts src/__tests__/reconciliation.integration.test.ts src/__tests__/briefing-packs.integration.test.ts src/__tests__/conferences.integration.test.ts src/__tests__/demo-reset.integration.test.ts",
+    "test:integration": "vitest run src/__tests__/foundation.integration.test.ts src/__tests__/documents.integration.test.ts src/__tests__/captures.integration.test.ts src/__tests__/case-file.integration.test.ts src/__tests__/translations.integration.test.ts src/__tests__/reconciliation.integration.test.ts src/__tests__/briefing-packs.integration.test.ts src/__tests__/clinical-agent.integration.test.ts src/__tests__/demo-reset.integration.test.ts",
     "fixtures:generate": "node scripts/generate-fixtures.mjs",
     "fixtures:reconciliation": "node scripts/generate-reconciliation-fixtures.mjs",
     "smoke:live": "tsx src/scripts/liveSmoke.ts",

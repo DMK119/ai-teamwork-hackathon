@@ -4,7 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import axios from 'axios';
+import { z } from 'zod';
 
+import type { AppConfig } from '../config';
 import {
   BriefingPackSnapshotSchema,
   type BriefingCitation,
@@ -16,33 +19,13 @@ import {
 import { getConfirmedDocuments } from '../routes/documents';
 import { buildResidentSummary } from '../routes/reconciliation';
 import { buildResidentCaseFile } from './caseFile';
+import { buildClinicalSources, type ClinicalSource } from './clinicalAgent';
 
 interface ResidentRow {
   id: string;
   display_name: string;
   room_label: string;
   next_conference_at: string | null;
-}
-
-interface PreviousConferenceRow {
-  id: string;
-  confirmed_at: string;
-}
-
-interface PreviousDecisionRow {
-  id: string;
-  conference_id: string;
-  decision_as_written: string;
-}
-
-interface UnfinishedActionRow {
-  id: string;
-  conference_id: string;
-  action_as_written: string;
-  responsible_person_as_written: string | null;
-  responsible_discipline: string | null;
-  due_date_as_written: string | null;
-  status: 'open' | 'acknowledged';
 }
 
 const DISCIPLINE_ORDER: Array<Discipline | null> = [
@@ -55,6 +38,127 @@ const DISCIPLINE_ORDER: Array<Discipline | null> = [
   null,
 ];
 
+const BriefingAiModelSchema = z
+  .object({
+    overview: z.string().min(1),
+    positives: z.array(
+      z.object({ text: z.string().min(1), sourceIds: z.array(z.string().min(1)).min(1) }).strict()
+    ),
+    concerns: z.array(
+      z.object({ text: z.string().min(1), sourceIds: z.array(z.string().min(1)).min(1) }).strict()
+    ),
+  })
+  .strict();
+
+type BriefingAiModel = z.infer<typeof BriefingAiModelSchema>;
+export type BriefingAiSummaryGenerator = (
+  sources: ClinicalSource[],
+  residentName: string,
+  config: AppConfig
+) => Promise<BriefingAiModel>;
+
+const mistralBriefingAiSummaryGenerator: BriefingAiSummaryGenerator = async (
+  sources,
+  residentName,
+  config
+) => {
+  if (!config.mistralApiKey) throw new Error('Mistral is not configured.');
+  const response = await axios.post(
+    'https://api.mistral.ai/v1/chat/completions',
+    {
+      model: config.models.text,
+      temperature: 0,
+      response_format: { type: 'json_object' },
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Create a concise clinical briefing overview from only the supplied record sources. Return JSON with exactly overview, positives, and concerns. positives and concerns are arrays of {text, sourceIds}. Include a positive only when the record clearly documents stability, improvement, completion, adherence, or another favourable finding. Include a concern only when the record documents a risk, deterioration, abnormality, conflict, overdue follow-up, or uncertainty. Do not invent or infer missing facts. Each item must cite one or more supplied sourceIds. Dates, values, and uncertainty must be preserved. If no positive or concern is supported, return an empty array for that category. The overview must clearly say when the record is insufficient. This is a report summary, not medical advice.',
+        },
+        {
+          role: 'user',
+          content: JSON.stringify({
+            residentName,
+            sources: sources.map((source) => ({
+              sourceId: source.sourceId,
+              type: source.recordType,
+              recordedAt: source.recordedAt,
+              text: source.text,
+            })),
+          }),
+        },
+      ],
+    },
+    {
+      headers: { Authorization: `Bearer ${config.mistralApiKey}` },
+      timeout: 45_000,
+    }
+  );
+  const content = response.data?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) {
+    throw new Error('Mistral returned no briefing summary.');
+  }
+  return BriefingAiModelSchema.parse(JSON.parse(content));
+};
+
+function fixtureBriefingSummary(sources: ClinicalSource[]): BriefingAiModel {
+  const concerns = sources
+    .filter((source) => source.recordType === 'clinical_concern')
+    .slice(0, 6)
+    .map((source) => ({ text: `${source.recordedAt}: ${source.text}`, sourceIds: [source.sourceId] }));
+  const positivePattern = /\b(stable|improv(?:ed|ing)|completed|resolved|tolerating|no pain|within range|adherent)\b/i;
+  const positives = sources
+    .filter((source) => source.recordType !== 'clinical_concern' && positivePattern.test(source.text))
+    .slice(0, 6)
+    .map((source) => ({ text: `${source.recordedAt}: ${source.text}`, sourceIds: [source.sourceId] }));
+  return {
+    overview:
+      sources.length === 0
+        ? 'The confirmed record is insufficient to produce a summary.'
+        : `This summary reviewed ${sources.length} confirmed, timestamped record entries. ${positives.length} positive finding(s) and ${concerns.length} concern(s) were explicitly supported by the record.`,
+    positives,
+    concerns,
+  };
+}
+
+async function createBriefingAiSummary(
+  database: DatabaseSync,
+  residentId: string,
+  residentName: string,
+  generatedAt: Date,
+  config: AppConfig,
+  generator?: BriefingAiSummaryGenerator
+) {
+  const sources = buildClinicalSources(database, residentId);
+  const generated = generator
+    ? await generator(sources, residentName, config)
+    : config.fixtureMode
+      ? fixtureBriefingSummary(sources)
+      : await mistralBriefingAiSummaryGenerator(sources, residentName, config);
+  const sourceMap = new Map(sources.map((source) => [source.sourceId, source]));
+  const mapItems = (items: BriefingAiModel['positives']): BriefingItem[] =>
+    items.flatMap((item) => {
+      const citations = uniqueCitations(
+        item.sourceIds.flatMap((sourceId) => {
+          const source = sourceMap.get(sourceId);
+          return source ? [citation(source.documentId, source.claimId)] : [];
+        })
+      );
+      return citations.length > 0 ? [{ text: item.text, citations }] : [];
+    });
+  return {
+    overview: generated.overview,
+    positives: mapItems(generated.positives),
+    concerns: mapItems(generated.concerns),
+    model: generator
+      ? 'injected-briefing-agent'
+      : config.fixtureMode
+        ? 'fixture-briefing-agent'
+        : config.models.text,
+    generatedAt: generatedAt.toISOString(),
+  };
+}
+
 function citation(documentId: string, claimId: string | null): BriefingCitation {
   return {
     sourceType: 'capture',
@@ -62,19 +166,6 @@ function citation(documentId: string, claimId: string | null): BriefingCitation 
     claimId,
     conferenceId: null,
     conferenceItemId: null,
-  };
-}
-
-function conferenceCitation(
-  conferenceId: string,
-  conferenceItemId: string
-): BriefingCitation {
-  return {
-    sourceType: 'conference',
-    documentId: null,
-    claimId: null,
-    conferenceId,
-    conferenceItemId,
   };
 }
 
@@ -102,11 +193,13 @@ function uniqueCitations(citations: BriefingCitation[]): BriefingCitation[] {
   );
 }
 
-export function buildBriefingPackSnapshot(
+export async function buildBriefingPackSnapshot(
   database: DatabaseSync,
   residentId: string,
-  generatedAt: Date
-): BriefingPackSnapshot {
+  generatedAt: Date,
+  config: AppConfig,
+  generator?: BriefingAiSummaryGenerator
+): Promise<BriefingPackSnapshot> {
   const resident = database
     .prepare(
       `SELECT id, display_name, room_label, next_conference_at
@@ -123,36 +216,6 @@ export function buildBriefingPackSnapshot(
   );
   const summary = buildResidentSummary(database, residentId);
   const openSignals = summary.flags.filter((flag) => flag.status === 'open');
-  const previousConference = database
-    .prepare(
-      `SELECT id, confirmed_at
-       FROM conferences
-       WHERE resident_id = ? AND status = 'confirmed'
-       ORDER BY confirmed_at DESC, rowid DESC
-       LIMIT 1`
-    )
-    .get(residentId) as unknown as PreviousConferenceRow | undefined;
-  const previousDecisions = previousConference
-    ? (database
-        .prepare(
-          `SELECT id, conference_id, decision_as_written
-           FROM conference_decisions
-           WHERE conference_id = ?
-           ORDER BY confirmed_at, rowid`
-        )
-        .all(previousConference.id) as unknown as PreviousDecisionRow[])
-    : [];
-  const unfinishedActions = database
-    .prepare(
-      `SELECT
-         id, conference_id, action_as_written, responsible_person_as_written,
-         responsible_discipline, due_date_as_written, status
-       FROM action_items
-       WHERE resident_id = ? AND status IN ('open', 'acknowledged')
-       ORDER BY due_date_iso IS NULL, due_date_iso, confirmed_at, rowid`
-    )
-    .all(residentId) as unknown as UnfinishedActionRow[];
-
   const disciplineSections = DISCIPLINE_ORDER.map((discipline) => ({
     discipline,
     items: captureEntries
@@ -168,6 +231,14 @@ export function buildBriefingPackSnapshot(
       )
     ),
   }));
+  const aiSummary = await createBriefingAiSummary(
+    database,
+    residentId,
+    resident.display_name,
+    generatedAt,
+    config,
+    generator
+  );
 
   return BriefingPackSnapshotSchema.parse({
     resident: {
@@ -179,22 +250,12 @@ export function buildBriefingPackSnapshot(
     generatedAt: generatedAt.toISOString(),
     summaryNotice:
       'AI-written briefing summary of confirmed demo records. Confirm every question with the care team. Not medical advice.',
+    aiSummary,
     inputDocumentIds: documents.map((document) => document.id).sort(),
     reconciliationRunId: summary.latestRunId,
     changesSincePreviousConference: {
-      sinceLabel: previousConference
-        ? `Confirmed captures since the previous conference on ${new Intl.DateTimeFormat(
-            'en-AU',
-            { dateStyle: 'long', timeZone: 'UTC' }
-          ).format(new Date(previousConference.confirmed_at))}`
-        : 'All confirmed records - no previous conference outcome is recorded yet',
-      items: captureEntries
-        .filter(
-          (entry) =>
-            !previousConference ||
-            entry.confirmedAt > previousConference.confirmed_at
-        )
-        .map(itemFromCaseFile),
+      sinceLabel: 'All confirmed records included in this briefing',
+      items: captureEntries.map(itemFromCaseFile),
     },
     disciplineSections,
     documentedMedicines: summary.documentedMedications.map((medicine) => ({
@@ -218,27 +279,8 @@ export function buildBriefingPackSnapshot(
         .join(' - '),
       citations: [citation(action.documentId, action.claimId)],
     })),
-    previousConferenceDecisions: previousDecisions.map((decision) => ({
-      text: decision.decision_as_written,
-      citations: [
-        conferenceCitation(decision.conference_id, decision.id),
-      ],
-    })),
-    unfinishedConferenceActions: unfinishedActions.map((action) => ({
-      text: [
-        action.action_as_written,
-        action.responsible_person_as_written ??
-          action.responsible_discipline?.replaceAll('_', ' ') ??
-          null,
-        action.due_date_as_written
-          ? `Due ${action.due_date_as_written}`
-          : null,
-        action.status,
-      ]
-        .filter(Boolean)
-        .join(' - '),
-      citations: [conferenceCitation(action.conference_id, action.id)],
-    })),
+    previousConferenceDecisions: [],
+    unfinishedConferenceActions: [],
     questionsForTeam,
     sources: documents.map((document) => ({
       documentId: document.id,

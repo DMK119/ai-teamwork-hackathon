@@ -15,6 +15,7 @@ import { sendApiError } from '../http/errors';
 import {
   buildBriefingPackSnapshot,
   renderBriefingPackPdf,
+  type BriefingAiSummaryGenerator,
 } from '../services/briefingPack';
 import { buildResidentSummary } from './reconciliation';
 
@@ -51,7 +52,8 @@ function findPack(database: DatabaseSync, packId: string): BriefingPackRow | und
 export function createResidentBriefingPacksRouter(
   database: DatabaseSync,
   config: AppConfig,
-  now: () => Date
+  now: () => Date,
+  aiSummaryGenerator?: BriefingAiSummaryGenerator
 ): Router {
   const router = Router();
 
@@ -71,7 +73,7 @@ export function createResidentBriefingPacksRouter(
     return response.json({ briefingPacks: rows.map(mapPack) });
   });
 
-  router.post('/:residentId/briefing-packs', (request, response) => {
+  router.post('/:residentId/briefing-packs', async (request, response) => {
     const actor = requireDemoActor(database, request, response);
     if (!actor) return;
     const { residentId } = request.params;
@@ -90,8 +92,26 @@ export function createResidentBriefingPacksRouter(
     const timestamp = generatedAt.toISOString();
     let snapshot;
     try {
-      snapshot = buildBriefingPackSnapshot(database, residentId, generatedAt);
-    } catch {
+      snapshot = await buildBriefingPackSnapshot(
+        database,
+        residentId,
+        generatedAt,
+        config,
+        aiSummaryGenerator
+      );
+    } catch (error) {
+      if (!(error instanceof Error) || error.message !== 'No confirmed captures.') {
+        console.error(
+          '[briefing-pack] AI summary failed',
+          error instanceof Error ? error.message : 'unknown error'
+        );
+        return sendApiError(response, {
+          status: 503,
+          code: 'BRIEFING_AI_SUMMARY_FAILED',
+          message: 'The AI briefing summary could not be generated safely. It is safe to try again.',
+          retryable: true,
+        });
+      }
       return sendApiError(response, {
         status: 422,
         code: 'BRIEFING_PACK_SOURCE_REQUIRED',

@@ -84,7 +84,7 @@ describe('fixture demo reset', () => {
     const first = snapshot();
 
     expect(first.residents).toHaveLength(4);
-    expect(first.assignments).toHaveLength(28);
+    expect(first.assignments).toHaveLength(31);
     expect(first.captures).toHaveLength(7);
     expect(first.drafts).toEqual([
       {

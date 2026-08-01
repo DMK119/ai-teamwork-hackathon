@@ -90,6 +90,9 @@ export const DEMO_ACTORS = [
 
 export const DEMO_ASSIGNMENTS = [
   { actorId: 'self-demo', residentId: 'resident-a-medication', relationshipLabel: 'My record' },
+  { actorId: 'self-demo', residentId: 'resident-b-translation', relationshipLabel: 'Family member' },
+  { actorId: 'self-demo', residentId: 'resident-c-follow-up', relationshipLabel: 'Family member' },
+  { actorId: 'self-demo', residentId: 'resident-d-uncertainty', relationshipLabel: 'Family member' },
   { actorId: 'caregiver-demo', residentId: 'resident-b-translation', relationshipLabel: 'Family caregiver' },
   { actorId: 'caregiver-demo', residentId: 'resident-c-follow-up', relationshipLabel: 'Family caregiver' },
   { actorId: 'caregiver-demo', residentId: 'resident-d-uncertainty', relationshipLabel: 'Family caregiver' },

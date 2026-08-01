@@ -17,18 +17,19 @@ import {
   createBriefingPacksRouter,
   createResidentBriefingPacksRouter,
 } from './routes/briefingPacks';
-import {
-  createActionItemsRouter,
-  createConferencesRouter,
-  createResidentConferencesRouter,
-} from './routes/conferences';
 import { createDocumentsRouter } from './routes/documents';
+import {
+  createClinicalConversationsRouter,
+  createResidentClinicalConversationsRouter,
+} from './routes/clinicalConversations';
 import {
   createReconciliationFlagsRouter,
   createReconciliationRouter,
 } from './routes/reconciliation';
 import { createResidentsRouter } from './routes/residents';
 import type { ReconciliationExplanationGenerator } from './services/reconciliation';
+import type { ClinicalAnswerGenerator } from './services/clinicalAgent';
+import type { BriefingAiSummaryGenerator } from './services/briefingPack';
 import type { TranslationNarrativeGenerator } from './services/translation';
 
 export interface AppDependencies {
@@ -37,6 +38,8 @@ export interface AppDependencies {
   now?: () => Date;
   translationGenerator?: TranslationNarrativeGenerator;
   reconciliationExplanationGenerator?: ReconciliationExplanationGenerator;
+  clinicalAnswerGenerator?: ClinicalAnswerGenerator;
+  briefingAiSummaryGenerator?: BriefingAiSummaryGenerator;
 }
 
 export function createApp({
@@ -45,6 +48,8 @@ export function createApp({
   now = () => new Date(),
   translationGenerator,
   reconciliationExplanationGenerator,
+  clinicalAnswerGenerator,
+  briefingAiSummaryGenerator,
 }: AppDependencies): Express {
   fs.mkdirSync(config.storagePath, { recursive: true });
 
@@ -66,11 +71,15 @@ export function createApp({
 
   app.use('/api/demo-actors', createActorsRouter(database));
   app.use('/api/residents', createResidentsRouter(database));
+  app.use('/api/residents', createResidentClinicalConversationsRouter(database, now));
+  app.use(
+    '/api/conversations',
+    createClinicalConversationsRouter(database, config, now, clinicalAnswerGenerator)
+  );
   app.use(
     '/api/residents',
-    createResidentBriefingPacksRouter(database, config, now)
+    createResidentBriefingPacksRouter(database, config, now, briefingAiSummaryGenerator)
   );
-  app.use('/api/residents', createResidentConferencesRouter(database, now));
   app.use(
     '/api/residents',
     createReconciliationRouter(
@@ -82,8 +91,6 @@ export function createApp({
   );
   app.use('/api/reconciliation-flags', createReconciliationFlagsRouter(database, now));
   app.use('/api/briefing-packs', createBriefingPacksRouter(database, config));
-  app.use('/api/conferences', createConferencesRouter(database, config, now));
-  app.use('/api/action-items', createActionItemsRouter(database, now));
   app.use(
     '/api/captures',
     createDocumentsRouter(database, config, now, translationGenerator)

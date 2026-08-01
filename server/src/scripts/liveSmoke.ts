@@ -11,8 +11,9 @@ import { z } from 'zod';
 import { createApp } from '../app';
 import { loadConfig, type AppConfig } from '../config';
 import {
-  ConferenceSchema,
   ConfirmedDocumentSchema,
+  BriefingPackSchema,
+  ClinicalConversationSchema,
   DocumentDraftSchema,
   ReconciliationRunSchema,
   TranslationRecordSchema,
@@ -412,75 +413,72 @@ async function runReconciliationSmoke(
   });
 }
 
-async function runConferenceSmoke(
+async function runClinicalAgentSmoke(
   app: SmokeApp,
   config: AppConfig
 ): Promise<void> {
   const startedAt = Date.now();
-  const actor = 'specialist-coordinator-demo';
-  const started = await request(app)
-    .post('/api/residents/resident-c-follow-up/conferences')
-    .set('X-Demo-Actor-Id', actor)
-    .send({});
-  expectStatus('Live conference start', started, 201);
-  const conference = z
-    .object({ conference: ConferenceSchema })
+  const created = await request(app)
+    .post('/api/residents/resident-a-medication/conversations')
+    .set('X-Demo-Actor-Id', 'specialist-rn-demo')
+    .send({ title: 'Synthetic live clinical-agent check' });
+  expectStatus('Live clinical-agent conversation', created, 201);
+  const conversation = z
+    .object({ conversation: ClinicalConversationSchema })
     .strict()
-    .parse(started.body).conference;
-  const notes = [
-    'Decision: Weight chart review was discussed with the care team.',
-    'Action: Review the weight chart with the GP.',
-    'Responsible discipline: dietetics.',
-    'Responsible person: Mei Wong.',
-    'Due date: 4 August 2026.',
-  ].join('\n');
-  const processedResponse = await request(app)
-    .post(`/api/conferences/${conference.id}/process-notes`)
-    .set('X-Demo-Actor-Id', actor)
-    .field('noteKind', 'typed')
-    .field('typedNotes', notes);
-  expectStatus('Live conference-note processing', processedResponse, 200);
-  const processed = z
-    .object({ conference: ConferenceSchema })
-    .strict()
-    .parse(processedResponse.body).conference;
-  if (
-    processed.proposedDecisions.length === 0 ||
-    processed.proposedActionItems.length === 0
-  ) {
-    throw new Error(
-      'Live conference-note processing returned no decision or action proposal.'
-    );
-  }
-  if (processed.uncertainSpans.some((span) => !span.resolved)) {
-    throw new Error(
-      'Live typed conference notes unexpectedly require uncertainty correction.'
-    );
-  }
-
-  const confirmedResponse = await request(app)
-    .post(`/api/conferences/${conference.id}/confirm-outcomes`)
-    .set('X-Demo-Actor-Id', actor)
+    .parse(created.body).conversation;
+  const answered = await request(app)
+    .post(`/api/conversations/${conversation.id}/messages`)
+    .set('X-Demo-Actor-Id', 'specialist-rn-demo')
     .send({
-      correctedNotes: processed.rawNotes,
-      decisions: processed.proposedDecisions,
-      actionItems: processed.proposedActionItems,
-      resolvedUncertainties: [],
+      question:
+        'What apixaban doses are documented? Include dates and source references, and do not choose a current dose.',
     });
-  expectStatus('Live conference outcome confirmation', confirmedResponse, 201);
-  const confirmed = z
-    .object({ conference: ConferenceSchema })
+  expectStatus('Live grounded clinical-agent answer', answered, 201);
+  const updated = z
+    .object({ conversation: ClinicalConversationSchema })
     .strict()
-    .parse(confirmedResponse.body).conference;
-  if (confirmed.status !== 'confirmed' || confirmed.actionItems.length === 0) {
-    throw new Error('Live conference outcomes were not confirmed atomically.');
+    .parse(answered.body).conversation;
+  const answer = updated.messages.find((message) => message.role === 'assistant')?.answer;
+  if (!answer || answer.audience !== 'clinical_staff' || answer.citations.length === 0) {
+    throw new Error('Live clinical agent returned no cited clinical-staff answer.');
+  }
+  if (answer.model !== config.models.text) {
+    throw new Error('Live clinical agent did not report the configured Mistral text model.');
   }
   reportStep({
-    step: 'conference-proposals-and-confirmation',
+    step: 'role-specific-grounded-clinical-agent',
     status: 'passed',
-    model: config.models.text,
+    model: answer.model,
     durationMs: elapsed(startedAt),
-    evidenceCount: confirmed.decisions.length + confirmed.actionItems.length,
+    evidenceCount: answer.citations.length,
+  });
+}
+
+async function runBriefingSummarySmoke(
+  app: SmokeApp,
+  config: AppConfig
+): Promise<void> {
+  const startedAt = Date.now();
+  const response = await request(app)
+    .post('/api/residents/resident-a-medication/briefing-packs')
+    .set('X-Demo-Actor-Id', 'specialist-coordinator-demo');
+  expectStatus('Live AI briefing summary', response, 201);
+  const pack = z
+    .object({ briefingPack: BriefingPackSchema })
+    .strict()
+    .parse(response.body).briefingPack;
+  if (pack.snapshot.aiSummary.model !== config.models.text) {
+    throw new Error('Live briefing summary did not report the configured Mistral text model.');
+  }
+  const evidenceCount =
+    pack.snapshot.aiSummary.positives.length + pack.snapshot.aiSummary.concerns.length;
+  reportStep({
+    step: 'cited-ai-briefing-summary',
+    status: 'passed',
+    model: pack.snapshot.aiSummary.model,
+    durationMs: elapsed(startedAt),
+    evidenceCount,
   });
 }
 
@@ -522,7 +520,8 @@ async function main(): Promise<void> {
     await runCaptureSmoke(app, config, audioPath);
     await runTranslationSmoke(app, config);
     await runReconciliationSmoke(app, config);
-    await runConferenceSmoke(app, config);
+    await runClinicalAgentSmoke(app, config);
+    await runBriefingSummarySmoke(app, config);
     console.log(
       JSON.stringify({
         liveSmokeSummary: {

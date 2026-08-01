@@ -201,9 +201,15 @@ describe('discipline-organised resident case file', () => {
       retryable: false,
     });
 
+    database
+      .prepare(
+        `INSERT INTO demo_actors (id, display_name, mode, discipline, created_at)
+         VALUES ('unassigned-case-file-demo', 'Unauthorised visitor', 'self', NULL, ?)`
+      )
+      .run(FIXED_NOW.toISOString());
     const denied = await request(app())
       .get(`/api/residents/${RESIDENT_ID}/case-file`)
-      .set('X-Demo-Actor-Id', 'self-demo')
+      .set('X-Demo-Actor-Id', 'unassigned-case-file-demo')
       .expect(403);
     expect(denied.body.error.code).toBe('RESIDENT_ACCESS_DENIED');
   });

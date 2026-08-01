@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS schema_metadata (
@@ -270,6 +270,21 @@ export const SCHEMA_STATEMENTS = [
     pdf_url TEXT NOT NULL,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS clinical_conversations (
+    id TEXT PRIMARY KEY,
+    resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
+    actor_id TEXT NOT NULL REFERENCES demo_actors(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS clinical_messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES clinical_conversations(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+    content_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
   `CREATE TABLE IF NOT EXISTS conferences (
     id TEXT PRIMARY KEY,
     resident_id TEXT NOT NULL REFERENCES residents(id) ON DELETE CASCADE,
@@ -365,6 +380,8 @@ export const SCHEMA_STATEMENTS = [
    ON reconciliation_flags(resident_id, status)
    WHERE status = 'open'`,
   'CREATE INDEX IF NOT EXISTS idx_briefing_packs_resident_created ON briefing_packs(resident_id, created_at)',
+  'CREATE INDEX IF NOT EXISTS idx_clinical_conversations_actor_resident_updated ON clinical_conversations(actor_id, resident_id, updated_at)',
+  'CREATE INDEX IF NOT EXISTS idx_clinical_messages_conversation_created ON clinical_messages(conversation_id, created_at)',
   'CREATE INDEX IF NOT EXISTS idx_conferences_resident_started ON conferences(resident_id, started_at)',
   'CREATE INDEX IF NOT EXISTS idx_conference_decisions_resident_confirmed ON conference_decisions(resident_id, confirmed_at)',
   'CREATE INDEX IF NOT EXISTS idx_action_items_resident_status_due ON action_items(resident_id, status, due_date_iso)',
@@ -379,6 +396,8 @@ export const DROP_SCHEMA_STATEMENTS = [
   'DROP TABLE IF EXISTS conference_decisions',
   'DROP TABLE IF EXISTS conferences',
   'DROP TABLE IF EXISTS briefing_packs',
+  'DROP TABLE IF EXISTS clinical_messages',
+  'DROP TABLE IF EXISTS clinical_conversations',
   'DROP TABLE IF EXISTS reconciliation_flags',
   'DROP TABLE IF EXISTS reconciliation_runs',
   'DROP TABLE IF EXISTS interaction_rules',

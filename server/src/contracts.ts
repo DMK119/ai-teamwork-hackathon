@@ -599,6 +599,17 @@ export const ResidentSchema = z
   })
   .strict();
 
+export const CreateResidentRequestSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(200),
+    description: z.string().trim().max(1_000).default(''),
+    preferredLanguage: LanguageSchema.default('en'),
+    roomLabel: z.string().trim().min(1).max(200),
+    nextConferenceAt: z.string().datetime().nullable().default(null),
+    relationshipLabel: z.string().trim().min(1).max(200).default('Person I support'),
+  })
+  .strict();
+
 export const CaseFileEntrySchema = z
   .object({
     id: z.string().min(1),
@@ -703,6 +714,15 @@ export const BriefingPackSnapshotSchema = z
     }),
     generatedAt: z.string().datetime(),
     summaryNotice: z.string().min(1),
+    aiSummary: z
+      .object({
+        overview: z.string().min(1),
+        positives: z.array(BriefingItemSchema),
+        concerns: z.array(BriefingItemSchema),
+        model: z.string().min(1),
+        generatedAt: z.string().datetime(),
+      })
+      .strict(),
     inputDocumentIds: z.array(z.string().min(1)).min(1),
     reconciliationRunId: z.string().min(1).nullable(),
     changesSincePreviousConference: z.object({
@@ -717,6 +737,112 @@ export const BriefingPackSnapshotSchema = z
     unfinishedConferenceActions: z.array(BriefingItemSchema).default([]),
     questionsForTeam: z.array(BriefingItemSchema),
     sources: z.array(BriefingSourceSchema).min(1),
+  })
+  .strict();
+
+export const ClinicalAudienceSchema = z.enum([
+  'resident',
+  'family_caregiver',
+  'clinical_staff',
+]);
+
+export const CreateClinicalConversationRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(120).optional(),
+  })
+  .strict();
+
+export const AskClinicalAgentRequestSchema = z
+  .object({
+    question: z.string().trim().min(1).max(4_000),
+  })
+  .strict();
+
+export const ClinicalCitationSchema = z
+  .object({
+    sourceId: z.string().min(1),
+    recordType: z.string().min(1),
+    title: z.string().min(1),
+    documentId: z.string().min(1),
+    claimId: z.string().min(1).nullable(),
+    sourcePage: z.number().int().nonnegative().nullable(),
+    recordedAt: z.string().min(1),
+    excerpt: z.string().min(1),
+  })
+  .strict();
+
+export const ClinicalAnswerSchema = z
+  .object({
+    summary: z.string().min(1),
+    recordFindings: z.array(z.string().min(1)),
+    generalInformation: z.array(z.string().min(1)),
+    table: z
+      .object({
+        title: z.string().min(1),
+        columns: z.array(z.string().min(1)).min(1).max(8),
+        rows: z.array(z.array(z.string())).max(100),
+      })
+      .strict()
+      .nullable(),
+    chart: z
+      .object({
+        title: z.string().min(1),
+        summary: z.string().min(1),
+        points: z
+          .array(
+            z
+              .object({
+                label: z.string().min(1),
+                value: z.number().finite(),
+                unit: z.string().min(1).nullable(),
+                series: z.string().min(1).nullable(),
+              })
+              .strict()
+          )
+          .min(1)
+          .max(100),
+      })
+      .strict()
+      .nullable(),
+    citations: z.array(ClinicalCitationSchema),
+    insufficientData: z.boolean(),
+    urgent: z.boolean(),
+    urgentMessage: z.string().min(1).nullable(),
+    followUpPrompts: z.array(z.string().min(1)).max(4),
+    audience: ClinicalAudienceSchema,
+    model: z.string().min(1),
+  })
+  .strict();
+
+export const ClinicalMessageSchema = z
+  .object({
+    id: z.string().min(1),
+    conversationId: z.string().min(1),
+    role: z.enum(['user', 'assistant']),
+    question: z.string().min(1).nullable(),
+    answer: ClinicalAnswerSchema.nullable(),
+    createdAt: z.string().datetime(),
+  })
+  .strict()
+  .superRefine((message, context) => {
+    if (message.role === 'user' && (!message.question || message.answer)) {
+      context.addIssue({ code: 'custom', message: 'A user message must contain only a question.' });
+    }
+    if (message.role === 'assistant' && (!message.answer || message.question)) {
+      context.addIssue({ code: 'custom', message: 'An assistant message must contain only an answer.' });
+    }
+  });
+
+export const ClinicalConversationSchema = z
+  .object({
+    id: z.string().min(1),
+    residentId: z.string().min(1),
+    actorId: z.string().min(1),
+    title: z.string().min(1),
+    audience: ClinicalAudienceSchema,
+    messages: z.array(ClinicalMessageSchema),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
   })
   .strict();
 
@@ -832,12 +958,18 @@ export type Conference = z.infer<typeof ConferenceSchema>;
 export type ClaimSet = z.infer<typeof ClaimSetSchema>;
 export type DemoActor = z.infer<typeof DemoActorSchema>;
 export type Resident = z.infer<typeof ResidentSchema>;
+export type CreateResidentRequest = z.infer<typeof CreateResidentRequestSchema>;
 export type CaseFileEntry = z.infer<typeof CaseFileEntrySchema>;
 export type ResidentCaseFile = z.infer<typeof ResidentCaseFileSchema>;
 export type BriefingCitation = z.infer<typeof BriefingCitationSchema>;
 export type BriefingItem = z.infer<typeof BriefingItemSchema>;
 export type BriefingPackSnapshot = z.infer<typeof BriefingPackSnapshotSchema>;
 export type BriefingPack = z.infer<typeof BriefingPackSchema>;
+export type ClinicalAudience = z.infer<typeof ClinicalAudienceSchema>;
+export type ClinicalCitation = z.infer<typeof ClinicalCitationSchema>;
+export type ClinicalAnswer = z.infer<typeof ClinicalAnswerSchema>;
+export type ClinicalMessage = z.infer<typeof ClinicalMessageSchema>;
+export type ClinicalConversation = z.infer<typeof ClinicalConversationSchema>;
 export type DocumentMetadata = z.infer<typeof DocumentMetadataSchema>;
 export type IngestDocumentFields = z.infer<typeof IngestDocumentFieldsSchema>;
 export type DocumentDraft = z.infer<typeof DocumentDraftSchema>;
