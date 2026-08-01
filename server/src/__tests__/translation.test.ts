@@ -209,6 +209,7 @@ describe('claim-anchored translation', () => {
       expect(protectedJson).not.toContain('63.4');
       expect(protectedJson).not.toContain('29 July 2026');
       if (calls === 1) {
+        expect(input.validationFeedback).toBeUndefined();
         return {
           ...safeNarratives(),
           medications: [
@@ -219,6 +220,7 @@ describe('claim-anchored translation', () => {
           ],
         };
       }
+      expect(input.validationFeedback).toContain('directive wording');
       return safeNarratives();
     };
 
@@ -232,19 +234,21 @@ describe('claim-anchored translation', () => {
     expect(result.content.medications[0].explanation).not.toContain('should');
   });
 
-  it('fails safely after two malformed responses', async () => {
+  it('uses a deterministic safe template after two malformed responses', async () => {
     let calls = 0;
-    await expect(
-      generateTranslation({
-        config: { ...fixtureConfig, fixtureMode: false, mistralApiKey: 'synthetic-test-key' },
-        document,
-        language: 'en',
-        generator: async () => {
-          calls += 1;
-          return { medications: [], instructions: [], labResults: [] };
-        },
-      })
-    ).rejects.toThrow('Translation validation failed after one retry.');
+    const result = await generateTranslation({
+      config: { ...fixtureConfig, fixtureMode: false, mistralApiKey: 'synthetic-test-key' },
+      document,
+      language: 'en',
+      generator: async (input) => {
+        calls += 1;
+        if (calls === 2) expect(input.validationFeedback).toContain('did not reference');
+        return { medications: [], instructions: [], labResults: [] };
+      },
+    });
     expect(calls).toBe(2);
+    expect(result.model).toBe('safe-template-fallback-v1');
+    expect(result.content.medications[0]?.explanation).toContain('document');
+    expect(result.content.labResults[0]?.explanation).not.toMatch(/should|diagnos/i);
   });
 });

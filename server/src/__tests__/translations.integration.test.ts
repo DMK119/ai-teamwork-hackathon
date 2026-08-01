@@ -162,7 +162,7 @@ describe('document translation API', () => {
     expect(plan.some((row) => row.detail.includes('sqlite_autoindex_translations'))).toBe(true);
   });
 
-  it('retries one malformed model response and returns a stable failure after the second', async () => {
+  it('retries one malformed model response and returns a safe template after the second', async () => {
     const document = await createConfirmedDocument();
     config.fixtureMode = false;
     config.mistralApiKey = 'synthetic-test-key';
@@ -171,18 +171,20 @@ describe('document translation API', () => {
       calls += 1;
       return { medications: [], instructions: [], labResults: [] };
     };
-    const failed = await request(app(malformedGenerator))
+    const fallback = await request(app(malformedGenerator))
       .post(`/api/documents/${document.id}/translate`)
       .set('X-Demo-Actor-Id', 'caregiver-demo')
       .send({ language: 'en' })
-      .expect(503);
+      .expect(201);
     expect(calls).toBe(2);
-    expect(failed.body.error).toEqual({
-      code: 'TRANSLATION_FAILED',
-      message: 'The explanation could not be created safely. It is safe to retry.',
-      retryable: true,
+    expect(fallback.body.translation).toMatchObject({
+      model: 'safe-template-fallback-v1',
+      content: {
+        medications: [expect.objectContaining({ claimId: expect.any(String) })],
+        instructions: [expect.objectContaining({ claimId: expect.any(String) })],
+      },
     });
-    expect(database.prepare('SELECT COUNT(*) AS count FROM translations').get()).toEqual({ count: 0 });
+    expect(database.prepare('SELECT COUNT(*) AS count FROM translations').get()).toEqual({ count: 1 });
   });
 
   it('validates the requested language and confirmed document ID', async () => {

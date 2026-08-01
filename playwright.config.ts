@@ -11,7 +11,7 @@ export default defineConfig({
   retries: 0,
   reporter: 'list',
   use: {
-    baseURL: 'http://127.0.0.1:8081',
+    baseURL: 'http://127.0.0.1:8082',
     trace: 'retain-on-failure',
   },
   projects: [
@@ -45,8 +45,8 @@ export default defineConfig({
       timeout: 60_000,
     },
     {
-      command: 'npm --prefix web run start -- --port 8081',
-      url: 'http://127.0.0.1:8081',
+      command: 'npm --prefix web run start -- --port 8082',
+      url: 'http://127.0.0.1:8082',
       env: {
         ...process.env,
         CI: '1',

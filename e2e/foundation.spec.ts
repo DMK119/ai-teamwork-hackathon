@@ -17,8 +17,8 @@ test('backend exposes the Care Circle foundation', async ({ request }) => {
   expect(body.residents).toHaveLength(4);
 
   const denied = await request.get(
-    'http://127.0.0.1:4100/api/residents/resident-b-translation',
-    { headers: { 'X-Demo-Actor-Id': 'self-demo' } }
+    'http://127.0.0.1:4100/api/residents/resident-a-medication',
+    { headers: { 'X-Demo-Actor-Id': 'caregiver-demo' } }
   );
   expect(denied.status()).toBe(403);
 });

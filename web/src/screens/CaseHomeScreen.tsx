@@ -2,7 +2,6 @@ import React, { useCallback, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import {
   ActivityIndicator,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,21 +13,23 @@ import {
   apiErrorMessage,
   fetchBriefingPacks,
   fetchCaseFile,
-  fetchConferences,
   fetchDocuments,
   fetchResident,
   fetchResidentSummary,
   generateBriefingPack,
   runReconciliation,
-  startConference,
-  updateReconciliationFlag,
 } from '../api/client';
-import SafetyBanner from '../components/SafetyBanner';
+import {
+  disciplineCaseFileLabel,
+  formatAppDateTime,
+  languageLabel,
+  residentDescription,
+  uiText,
+} from '../i18n';
 import { colors, contentWidth, spacing, touchTarget, typography } from '../theme';
 import type {
   BriefingPack,
   CaseFileEntry,
-  Conference,
   ConfirmedDocument,
   Discipline,
   DocumentType,
@@ -37,10 +38,6 @@ import type {
   ResidentCaseFile,
   ResidentSummary,
 } from '../types';
-
-function languageLabel(language: Language): string {
-  return language === 'zh-CN' ? '简体中文' : 'English';
-}
 
 const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   after_visit_summary: 'After-visit summary',
@@ -51,16 +48,6 @@ const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   referral_follow_up: 'Referral or follow-up',
   other: 'Other care document',
 };
-
-const DISCIPLINE_FILTERS: Array<{ value: Discipline | 'all'; label: string }> = [
-  { value: 'all', label: 'All disciplines' },
-  { value: 'registered_nurse', label: 'RN' },
-  { value: 'general_practice', label: 'GP' },
-  { value: 'dietetics', label: 'Dietitian' },
-  { value: 'physiotherapy', label: 'Physio' },
-  { value: 'pharmacy', label: 'Pharmacy' },
-  { value: 'coordinator', label: 'Coordinator' },
-];
 
 const CATEGORY_LABELS: Record<string, string> = {
   medication: 'Medication',
@@ -74,24 +61,10 @@ const CATEGORY_LABELS: Record<string, string> = {
   appointment: 'Appointments & referrals',
   test: 'Tests & monitoring',
   referral: 'Appointments & referrals',
-  conference_decision: 'Conference decision',
-  conference_action: 'Conference action',
   other: 'Other observation',
 };
 
-function disciplineLabel(discipline: Discipline | null): string {
-  return (
-    DISCIPLINE_FILTERS.find((item) => item.value === discipline)?.label ??
-    'Patient or caregiver'
-  );
-}
-
 function sourceLabel(entry: CaseFileEntry): string {
-  if (entry.sourceType === 'conference') {
-    return entry.actionItemStatus
-      ? `conference action · ${entry.actionItemStatus}`
-      : 'conference decision';
-  }
   if (entry.sourceStartSeconds !== null) {
     return `audio ${entry.sourceStartSeconds.toFixed(0)}–${entry.sourceEndSeconds?.toFixed(0) ?? '?'} sec`;
   }
@@ -105,39 +78,33 @@ function sourceLabel(entry: CaseFileEntry): string {
 export default function CaseHomeScreen({
   residentId,
   actorId,
-  canCoordinate,
   preferredLanguage,
   onBack,
   onAddDocument,
   onOpenDocument,
   onOpenBriefingPack,
-  onOpenConference,
+  onOpenClinicalChat,
+  backLabel,
 }: {
   residentId: string;
   actorId: string;
-  canCoordinate: boolean;
   preferredLanguage: Language;
   onBack: () => void;
   onAddDocument: () => void;
   onOpenDocument: (documentId: string) => void;
   onOpenBriefingPack: (packId: string) => void;
-  onOpenConference: (conferenceId: string) => void;
+  onOpenClinicalChat: () => void;
+  backLabel?: string;
 }) {
   const [resident, setResident] = useState<Resident | null>(null);
   const [documents, setDocuments] = useState<ConfirmedDocument[]>([]);
   const [caseFile, setCaseFile] = useState<ResidentCaseFile | null>(null);
   const [summary, setSummary] = useState<ResidentSummary | null>(null);
   const [briefingPacks, setBriefingPacks] = useState<BriefingPack[]>([]);
-  const [conferences, setConferences] = useState<Conference[]>([]);
   const [disciplineFilter, setDisciplineFilter] = useState<Discipline | 'all'>('all');
   const [error, setError] = useState(false);
-  const [reconciliationError, setReconciliationError] = useState<string | null>(null);
-  const [reconciling, setReconciling] = useState(false);
-  const [updatingFlagId, setUpdatingFlagId] = useState<string | null>(null);
   const [generatingBriefing, setGeneratingBriefing] = useState(false);
   const [briefingError, setBriefingError] = useState<string | null>(null);
-  const [startingConference, setStartingConference] = useState(false);
-  const [conferenceError, setConferenceError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     setError(false);
@@ -148,7 +115,6 @@ export default function CaseHomeScreen({
       fetchCaseFile(residentId, actorId),
       fetchResidentSummary(residentId, actorId),
       fetchBriefingPacks(residentId, actorId),
-      fetchConferences(residentId, actorId),
     ])
       .then(
         ([
@@ -157,75 +123,54 @@ export default function CaseHomeScreen({
           loadedCaseFile,
           loadedSummary,
           loadedBriefingPacks,
-          loadedConferences,
         ]) => {
           setResident(loadedResident);
           setDocuments(loadedDocuments);
           setCaseFile(loadedCaseFile);
           setSummary(loadedSummary);
           setBriefingPacks(loadedBriefingPacks);
-          setConferences(loadedConferences);
         }
       )
       .catch(() => setError(true));
   }, [actorId, residentId]);
 
   useFocusEffect(load);
+  const disciplineFilters: Array<{ value: Discipline | 'all'; label: string }> = [
+    { value: 'all', label: uiText(preferredLanguage, 'All Disciplines', '全部专业') },
+    ...(
+      [
+        'registered_nurse',
+        'general_practice',
+        'dietetics',
+        'physiotherapy',
+        'pharmacy',
+        'coordinator',
+      ] as Discipline[]
+    ).map((discipline) => ({
+      value: discipline,
+      label: disciplineCaseFileLabel(preferredLanguage, discipline),
+    })),
+  ];
   const visibleEntries =
     caseFile?.entries.filter(
-      (entry) => disciplineFilter === 'all' || entry.discipline === disciplineFilter
+      (entry) =>
+        entry.sourceType === 'capture' &&
+        (disciplineFilter === 'all' || entry.discipline === disciplineFilter)
     ) ?? [];
-
-  const compareRecords = async () => {
-    setReconciling(true);
-    setReconciliationError(null);
-    try {
-      await runReconciliation(residentId, actorId);
-      const [loadedSummary, loadedResident] = await Promise.all([
-        fetchResidentSummary(residentId, actorId),
-        fetchResident(residentId, actorId),
-      ]);
-      setSummary(loadedSummary);
-      setResident(loadedResident);
-    } catch (requestError) {
-      setReconciliationError(
-        apiErrorMessage(
-          requestError,
-          'The confirmed records could not be compared safely. Try again.'
-        )
-      );
-    } finally {
-      setReconciling(false);
-    }
-  };
-
-  const changeFlagStatus = async (
-    flagId: string,
-    status: 'open' | 'reviewed' | 'dismissed'
-  ) => {
-    setUpdatingFlagId(flagId);
-    setReconciliationError(null);
-    try {
-      await updateReconciliationFlag(flagId, status, actorId);
-      const [loadedSummary, loadedResident] = await Promise.all([
-        fetchResidentSummary(residentId, actorId),
-        fetchResident(residentId, actorId),
-      ]);
-      setSummary(loadedSummary);
-      setResident(loadedResident);
-    } catch (requestError) {
-      setReconciliationError(
-        apiErrorMessage(requestError, 'The signal status could not be updated.')
-      );
-    } finally {
-      setUpdatingFlagId(null);
-    }
-  };
 
   const createBriefing = async () => {
     setGeneratingBriefing(true);
     setBriefingError(null);
     try {
+      if (summary?.reconciliationStatus !== 'complete') {
+        await runReconciliation(residentId, actorId);
+        const [loadedSummary, loadedResident] = await Promise.all([
+          fetchResidentSummary(residentId, actorId),
+          fetchResident(residentId, actorId),
+        ]);
+        setSummary(loadedSummary);
+        setResident(loadedResident);
+      }
       const briefingPack = await generateBriefingPack(residentId, actorId);
       setBriefingPacks((current) => [
         briefingPack,
@@ -236,7 +181,11 @@ export default function CaseHomeScreen({
       setBriefingError(
         apiErrorMessage(
           requestError,
-          'The care-conference briefing pack could not be generated.'
+          uiText(
+            preferredLanguage,
+            'The pre-conference briefing pack could not be generated.',
+            '无法生成会议前简报。'
+          )
         )
       );
     } finally {
@@ -244,48 +193,33 @@ export default function CaseHomeScreen({
     }
   };
 
-  const createConference = async () => {
-    setStartingConference(true);
-    setConferenceError(null);
-    try {
-      const conference = await startConference(residentId, actorId);
-      setConferences((current) => [
-        conference,
-        ...current.filter((item) => item.id !== conference.id),
-      ]);
-      onOpenConference(conference.id);
-    } catch (requestError) {
-      setConferenceError(
-        apiErrorMessage(
-          requestError,
-          'The care-conference workspace could not be started.'
-        )
-      );
-    } finally {
-      setStartingConference(false);
-    }
-  };
-
   return (
     <View style={styles.page}>
-      <SafetyBanner />
       <ScrollView contentContainerStyle={styles.scrollBody}>
         <View style={styles.content}>
           <Pressable accessibilityRole="button" onPress={onBack} style={styles.backButton}>
-            <Text style={styles.backText}>← Back to residents</Text>
+            <Text style={styles.backText}>
+              {backLabel ?? uiText(preferredLanguage, '← Back to residents', '← 返回住民列表')}
+            </Text>
           </Pressable>
 
           {resident === null && !error ? (
             <View accessibilityLiveRegion="polite" style={styles.stateBox}>
               <ActivityIndicator color={colors.primary} size="large" />
-              <Text style={styles.stateText}>Opening resident record…</Text>
+              <Text style={styles.stateText}>
+                {uiText(preferredLanguage, 'Opening resident record…', '正在打开住民记录…')}
+              </Text>
             </View>
           ) : error ? (
             <View accessibilityLiveRegion="polite" style={styles.errorBox}>
-              <Text style={styles.errorTitle}>This resident record could not be opened</Text>
-              <Text style={styles.errorText}>Check that the local server is running, then try again.</Text>
+              <Text style={styles.errorTitle}>
+                {uiText(preferredLanguage, 'This resident record could not be opened', '无法打开该住民记录')}
+              </Text>
+              <Text style={styles.errorText}>
+                {uiText(preferredLanguage, 'Check that the local server is running, then try again.', '请检查本地服务器是否正在运行，然后重试。')}
+              </Text>
               <Pressable accessibilityRole="button" onPress={load} style={styles.retryButton}>
-                <Text style={styles.retryText}>Try again</Text>
+                <Text style={styles.retryText}>{uiText(preferredLanguage, 'Try again', '重试')}</Text>
               </Pressable>
             </View>
           ) : resident ? (
@@ -294,56 +228,80 @@ export default function CaseHomeScreen({
               <Text accessibilityRole="header" style={typography.title}>
                 {resident.displayName}
               </Text>
-              <Text style={styles.description}>{resident.description}</Text>
               <Text style={styles.description}>
-                Next care conference:{' '}
-                {resident.nextConferenceAt
-                  ? new Intl.DateTimeFormat('en-AU', {
-                      dateStyle: 'medium',
-                      timeStyle: 'short',
-                    }).format(new Date(resident.nextConferenceAt))
-                  : 'Not scheduled'}
+                {residentDescription(preferredLanguage, resident.description)}
               </Text>
 
               <View style={styles.statusRow}>
                 <View style={styles.statusCard}>
                   <Text style={styles.statusValue}>{resident.documentCount}</Text>
-                  <Text style={styles.statusLabel}>Confirmed captures</Text>
+                  <Text style={styles.statusLabel}>
+                    {uiText(preferredLanguage, 'Confirmed captures', '已确认记录')}
+                  </Text>
                 </View>
                 <View style={styles.statusCard}>
                   <Text style={styles.statusValue}>{resident.medicationCount}</Text>
-                  <Text style={styles.statusLabel}>Medicines as documented</Text>
+                  <Text style={styles.statusLabel}>
+                    {uiText(preferredLanguage, 'Medicines as documented', '已记录药品')}
+                  </Text>
                 </View>
                 <View style={styles.statusCard}>
                   <Text style={styles.statusValue}>{resident.openFlagCount}</Text>
-                  <Text style={styles.statusLabel}>Open signals</Text>
+                  <Text style={styles.statusLabel}>
+                    {uiText(preferredLanguage, 'Open signals', '待确认信号')}
+                  </Text>
                 </View>
               </View>
 
               <View style={styles.callout}>
-                <Text style={styles.calloutLabel}>EXPLANATION LANGUAGE</Text>
+                <Text style={styles.calloutLabel}>
+                  {uiText(preferredLanguage, 'EXPLANATION LANGUAGE', '解释语言')}
+                </Text>
                 <Text style={styles.calloutValue} testID="resident-language-value">
                   {languageLabel(preferredLanguage)}
                 </Text>
-                <Text style={styles.calloutText}>
-                  Medicine names, doses, dates, and measured values will remain exactly as confirmed in the source.
-                </Text>
+              </View>
+
+              <View style={styles.agentCard}>
+                <View style={styles.sectionCopy}>
+                  <Text style={styles.agentEyebrow}>
+                    {uiText(preferredLanguage, 'MISTRAL-POWERED RECORD AGENT', 'MISTRAL 记录助手')}
+                  </Text>
+                  <Text accessibilityRole="header" style={typography.subtitle}>
+                    {uiText(preferredLanguage, 'Ask about this resident’s record', '询问此住民的记录')}
+                  </Text>
+                  <Text style={styles.sectionDescription}>
+                    {uiText(
+                      preferredLanguage,
+                      'Get a role-specific answer grounded in retrieved medicines, results, observations, notes, care plans, appointments, and source documents.',
+                      '获取基于药物、检查结果、观察、记录、照护计划、预约和来源文件的角色专属回答。'
+                    )}
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onOpenClinicalChat}
+                  style={styles.addButton}
+                  testID="open-clinical-agent"
+                >
+                  <Text style={styles.addButtonText}>
+                    {uiText(preferredLanguage, 'Ask the record agent', '询问记录助手')}
+                  </Text>
+                </Pressable>
               </View>
 
               <View style={styles.section}>
-                <Text style={typography.subtitle}>Resident case file</Text>
-                <Text style={styles.sectionDescription}>
-                  A discipline-organised timeline built only from reviewed, confirmed captures. Open
-                  any entry to check its exact source.
+                <Text style={typography.subtitle}>
+                  {uiText(preferredLanguage, 'Resident Case File', '住民照护档案')}
                 </Text>
                 <ScrollView
-                  accessibilityLabel="Filter case file by discipline"
+                  accessibilityLabel={uiText(preferredLanguage, 'Filter case file by discipline', '按专业筛选照护档案')}
                   accessibilityRole="radiogroup"
                   contentContainerStyle={styles.filterRow}
                   horizontal
                   showsHorizontalScrollIndicator={false}
                 >
-                  {DISCIPLINE_FILTERS.map((filter) => {
+                  {disciplineFilters.map((filter) => {
                     const selected = disciplineFilter === filter.value;
                     return (
                       <Pressable
@@ -372,11 +330,15 @@ export default function CaseHomeScreen({
                   <View accessibilityLiveRegion="polite" style={styles.emptyState}>
                     <Text style={styles.emptyTitle}>
                       {caseFile?.entries.length
-                        ? `No confirmed ${disciplineLabel(disciplineFilter === 'all' ? null : disciplineFilter)} entries`
-                        : 'No confirmed case-file entries yet'}
+                        ? uiText(
+                            preferredLanguage,
+                            `No confirmed ${disciplineCaseFileLabel(preferredLanguage, disciplineFilter === 'all' ? null : disciplineFilter)} entries`,
+                            `暂无已确认的${disciplineCaseFileLabel(preferredLanguage, disciplineFilter === 'all' ? null : disciplineFilter)}记录`
+                          )
+                        : uiText(preferredLanguage, 'No confirmed case-file entries yet', '暂无已确认的照护档案记录')}
                     </Text>
                     <Text style={styles.emptyText}>
-                      Confirm a capture before it can appear in this timeline.
+                      {uiText(preferredLanguage, 'Confirm a capture before it can appear in this timeline.', '记录须经确认后才会出现在此时间线中。')}
                     </Text>
                   </View>
                 ) : (
@@ -386,11 +348,7 @@ export default function CaseHomeScreen({
                         accessibilityLabel={`Open source for ${entry.originalWording}`}
                         accessibilityRole="button"
                         key={entry.id}
-                        onPress={() =>
-                          entry.sourceType === 'conference'
-                            ? onOpenConference(entry.conferenceId!)
-                            : onOpenDocument(entry.captureId)
-                        }
+                        onPress={() => onOpenDocument(entry.captureId)}
                         style={({ pressed }) => [
                           styles.caseFileCard,
                           pressed && styles.documentCardPressed,
@@ -402,7 +360,7 @@ export default function CaseHomeScreen({
                             {CATEGORY_LABELS[entry.category] ?? entry.category.replaceAll('_', ' ')}
                           </Text>
                           <Text style={styles.disciplineTag}>
-                            {disciplineLabel(entry.discipline)}
+                            {disciplineCaseFileLabel(preferredLanguage, entry.discipline)}
                           </Text>
                         </View>
                         <Text selectable style={styles.caseFileWording}>
@@ -422,14 +380,11 @@ export default function CaseHomeScreen({
                         ) : null}
                         <Text style={styles.caseFileMeta}>
                           {entry.authorDisplayName} ·{' '}
-                          {new Intl.DateTimeFormat('en-AU', {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                          }).format(new Date(entry.confirmedAt))}
+                          {formatAppDateTime(entry.confirmedAt, preferredLanguage)}
                         </Text>
                         <Text style={styles.sourceReference}>
-                          {entry.sourceType === 'conference'
-                            ? `CONFIRMED · ${sourceLabel(entry)} · Open conference →`
+                          {preferredLanguage === 'zh-CN'
+                            ? `${entry.confidence.toUpperCase()} 置信度 · ${sourceLabel(entry)} · 打开来源 →`
                             : `${entry.confidence.toUpperCase()} CONFIDENCE · ${sourceLabel(entry)} · Open source →`}
                         </Text>
                       </Pressable>
@@ -441,81 +396,11 @@ export default function CaseHomeScreen({
               <View style={styles.section}>
                 <View style={styles.sectionHeading}>
                   <View style={styles.sectionCopy}>
-                    <Text accessibilityRole="header" style={typography.subtitle}>
-                      Conference outcomes
+                    <Text style={typography.subtitle}>
+                      {uiText(preferredLanguage, 'Captured Updates and Source Documents', '已记录的更新与来源文件')}
                     </Text>
                     <Text style={styles.sectionDescription}>
-                      The coordinator reviews AI proposals before decisions and actions enter
-                      this resident record.
-                    </Text>
-                  </View>
-                  {canCoordinate ? (
-                    <Pressable
-                      accessibilityRole="button"
-                      disabled={startingConference}
-                      onPress={createConference}
-                      style={[
-                        styles.addButton,
-                        startingConference && styles.disabledButton,
-                      ]}
-                      testID="start-conference-from-resident"
-                    >
-                      {startingConference ? (
-                        <ActivityIndicator color={colors.primaryText} />
-                      ) : (
-                        <Text style={styles.addButtonText}>Start conference</Text>
-                      )}
-                    </Pressable>
-                  ) : null}
-                </View>
-                {conferenceError ? (
-                  <View accessibilityLiveRegion="polite" style={styles.reconciliationError}>
-                    <Text style={styles.errorText}>{conferenceError}</Text>
-                  </View>
-                ) : null}
-                {conferences.length === 0 ? (
-                  <View style={styles.noSignals}>
-                    <Text style={styles.emptyTitle}>No conference recorded yet</Text>
-                    <Text style={styles.emptyText}>
-                      A coordinator can start from this profile or from a saved briefing pack.
-                    </Text>
-                  </View>
-                ) : (
-                  <View style={styles.itemList}>
-                    {conferences.map((conference) => (
-                      <Pressable
-                        accessibilityRole="button"
-                        key={conference.id}
-                        onPress={() => onOpenConference(conference.id)}
-                        style={styles.briefingCard}
-                        testID={`conference-card-${conference.id}`}
-                      >
-                        <Text style={styles.categoryLabel}>
-                          {conference.status.toUpperCase()}
-                        </Text>
-                        <Text style={styles.briefingTitle}>
-                          {new Intl.DateTimeFormat('en-AU', {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                          }).format(new Date(conference.startedAt))}
-                        </Text>
-                        <Text style={styles.documentClaims}>
-                          {conference.decisions.length} confirmed decisions ·{' '}
-                          {conference.actionItems.length} confirmed actions
-                        </Text>
-                        <Text style={styles.openDocument}>Open conference workspace →</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                )}
-              </View>
-
-              <View style={styles.section}>
-                <View style={styles.sectionHeading}>
-                  <View style={styles.sectionCopy}>
-                    <Text style={typography.subtitle}>Captured updates and source documents</Text>
-                    <Text style={styles.sectionDescription}>
-                      Every photo, voice memo, note, and document is reviewed before it joins this resident record.
+                      {uiText(preferredLanguage, 'Every photo, voice memo, note, and document is reviewed before it joins this resident record.', '每张照片、语音备忘、笔记和文件都要经过审核，才会加入住民记录。')}
                     </Text>
                   </View>
                   <Pressable
@@ -523,14 +408,18 @@ export default function CaseHomeScreen({
                     onPress={onAddDocument}
                     style={styles.addButton}
                   >
-                    <Text style={styles.addButtonText}>Capture observation</Text>
+                    <Text style={styles.addButtonText}>
+                      {uiText(preferredLanguage, 'Capture observation', '记录观察')}
+                    </Text>
                   </Pressable>
                 </View>
                 {documents.length === 0 ? (
                   <View style={styles.emptyState}>
-                    <Text style={styles.emptyTitle}>No confirmed captures yet</Text>
+                    <Text style={styles.emptyTitle}>
+                      {uiText(preferredLanguage, 'No confirmed captures yet', '暂无已确认的记录')}
+                    </Text>
                     <Text style={styles.emptyText}>
-                      Capture a synthetic observation, review its wording, then confirm it.
+                      {uiText(preferredLanguage, 'Capture an observation, review its wording, then confirm it.', '记录一项观察，审核文字后再确认。')}
                     </Text>
                   </View>
                 ) : (
@@ -551,33 +440,38 @@ export default function CaseHomeScreen({
                           <View style={styles.documentTitleGroup}>
                             <Text style={styles.documentType}>
                               {document.captureKind === 'voice'
-                                ? 'Voice memo'
+                                ? uiText(preferredLanguage, 'Voice memo', '语音备忘')
                                 : document.captureKind === 'photo'
-                                  ? 'Photo'
+                                  ? uiText(preferredLanguage, 'Photo', '照片')
                                   : document.captureKind === 'typed'
-                                    ? 'Typed observation'
+                                    ? uiText(preferredLanguage, 'Typed observation', '文字观察')
                                     : DOCUMENT_TYPE_LABELS[document.documentType]}
                             </Text>
                             <Text style={styles.documentName}>{document.originalFilename}</Text>
                           </View>
-                          <Text style={styles.confirmedTag}>CONFIRMED</Text>
+                          <Text style={styles.confirmedTag}>
+                            {uiText(preferredLanguage, 'CONFIRMED', '已确认')}
+                          </Text>
                         </View>
-                        <Text style={styles.documentMeta}>
-                          {document.providerAsWritten || 'Provider not recorded'}
-                          {document.discipline
-                            ? ` · ${document.discipline.replaceAll('_', ' ')}`
-                            : ''}
-                          {document.documentDateAsWritten
-                            ? ` · ${document.documentDateAsWritten}`
-                            : ''}
-                        </Text>
+                        {document.captureKind !== 'voice' ? (
+                          <Text style={styles.documentMeta}>
+                            {document.providerAsWritten || uiText(preferredLanguage, 'Provider not recorded', '未记录提供者')}
+                            {document.discipline
+                              ? ` · ${disciplineCaseFileLabel(preferredLanguage, document.discipline)}`
+                              : ''}
+                            {document.documentDateAsWritten
+                              ? ` · ${document.documentDateAsWritten}`
+                              : ''}
+                          </Text>
+                        ) : null}
                         <Text style={styles.documentClaims}>
-                          {document.claims.medications.length} medicines ·{' '}
-                          {document.claims.instructions.length} instructions ·{' '}
-                          {document.claims.labResults.length} lab results ·{' '}
-                          {document.observations.length} observations
+                          {preferredLanguage === 'zh-CN'
+                            ? `${document.claims.medications.length} 种药品 · ${document.claims.instructions.length} 项指示 · ${document.claims.labResults.length} 项化验结果 · ${document.observations.length} 项观察`
+                            : `${document.claims.medications.length} medicines · ${document.claims.instructions.length} instructions · ${document.claims.labResults.length} lab results · ${document.observations.length} observations`}
                         </Text>
-                        <Text style={styles.openDocument}>Open source and explanation →</Text>
+                        <Text style={styles.openDocument}>
+                          {uiText(preferredLanguage, 'Open source and explanation →', '打开来源与解释 →')}
+                        </Text>
                       </Pressable>
                     ))}
                   </View>
@@ -587,223 +481,32 @@ export default function CaseHomeScreen({
               <View style={styles.section}>
                 <View style={styles.sectionHeading}>
                   <View style={styles.sectionCopy}>
-                    <Text style={typography.subtitle}>Cross-discipline signals</Text>
-                    <Text style={styles.sectionDescription}>
-                      Deterministic rules compare confirmed records. No discipline is treated as the
-                      winner, and every signal remains a question for the care team.
-                    </Text>
-                  </View>
-                  <Pressable
-                    accessibilityRole="button"
-                    disabled={documents.length === 0 || reconciling}
-                    onPress={compareRecords}
-                    style={[
-                      styles.addButton,
-                      (documents.length === 0 || reconciling) && styles.disabledButton,
-                    ]}
-                    testID="run-reconciliation"
-                  >
-                    {reconciling ? (
-                      <ActivityIndicator color={colors.primaryText} />
-                    ) : (
-                      <Text style={styles.addButtonText}>
-                        {summary?.reconciliationStatus === 'not_run'
-                          ? 'Compare confirmed records'
-                          : 'Compare again'}
-                      </Text>
-                    )}
-                  </Pressable>
-                </View>
-
-                <Text style={styles.reconciliationStatus} testID="reconciliation-status">
-                  {summary?.reconciliationStatus === 'complete'
-                    ? `COMPARED · ${summary.evaluationDate}`
-                    : summary?.reconciliationStatus === 'stale'
-                      ? 'OUT OF DATE · NEW CAPTURES ADDED'
-                      : documents.length === 0
-                        ? 'WAITING FOR CONFIRMED CAPTURES'
-                        : 'NOT YET COMPARED'}
-                </Text>
-
-                {reconciliationError ? (
-                  <View accessibilityLiveRegion="polite" style={styles.reconciliationError}>
-                    <Text style={styles.errorText}>{reconciliationError}</Text>
-                  </View>
-                ) : null}
-
-                {summary?.reconciliationStatus === 'complete' &&
-                summary.flags.length === 0 ? (
-                  <View style={styles.noSignals}>
-                    <Text style={styles.emptyTitle}>No rule-based signal found</Text>
-                    <Text style={styles.emptyText}>
-                      This does not verify that the record is complete. The care team still reviews
-                      the source material.
-                    </Text>
-                  </View>
-                ) : null}
-
-                {summary?.flags.length ? (
-                  <View style={styles.signalList} testID="reconciliation-signals">
-                    {summary.flags.map((flag) => (
-                      <View key={flag.id} style={styles.signalCard} testID={`signal-${flag.type}`}>
-                        <View style={styles.signalHeading}>
-                          <View style={styles.signalTitleGroup}>
-                            <Text style={styles.signalPriority}>
-                              {flag.reviewPriority.toUpperCase()} PRIORITY ·{' '}
-                              {flag.status.toUpperCase()}
-                            </Text>
-                            <Text style={styles.signalTitle}>{flag.headline}</Text>
-                          </View>
-                          <Text style={styles.confirmTag}>CONFIRM WITH CARE TEAM</Text>
-                        </View>
-                        <Text style={styles.signalExplanation}>{flag.explanation}</Text>
-                        <View style={styles.questionBox}>
-                          <Text style={styles.questionLabel}>ASK THE CARE TEAM</Text>
-                          <Text style={styles.questionText}>{flag.questionToAsk}</Text>
-                        </View>
-                        <Text style={styles.evidenceLabel}>CONFIRMED SOURCE WORDING</Text>
-                        <View style={styles.evidenceList}>
-                          {flag.evidence.map((evidence) => (
-                            <Pressable
-                              accessibilityLabel={`Open source: ${evidence.originalWording}`}
-                              accessibilityRole="button"
-                              key={`${evidence.documentId}-${evidence.claimId}`}
-                              onPress={() => onOpenDocument(evidence.documentId)}
-                              style={({ pressed }) => [
-                                styles.evidenceCard,
-                                pressed && styles.documentCardPressed,
-                              ]}
-                            >
-                              <Text style={styles.evidenceDiscipline}>
-                                {disciplineLabel(evidence.discipline)}
-                              </Text>
-                              <Text selectable style={styles.evidenceWording}>
-                                “{evidence.originalWording}”
-                              </Text>
-                              <Text style={styles.sourceReference}>
-                                Claim {evidence.claimId}
-                                {evidence.sourcePage !== null
-                                  ? ` · page ${evidence.sourcePage + 1}`
-                                  : ''}
-                                {evidence.sourceBlockIds.length
-                                  ? ` · ${evidence.sourceBlockIds.join(', ')}`
-                                  : ''}{' '}
-                                · Open source →
-                              </Text>
-                            </Pressable>
-                          ))}
-                        </View>
-                        {flag.interactionRule ? (
-                          <Pressable
-                            accessibilityRole="link"
-                            onPress={() => Linking.openURL(flag.interactionRule!.sourceUrl)}
-                            style={styles.ruleLink}
-                          >
-                            <Text style={styles.ruleLinkText}>
-                              Rule source: {flag.interactionRule.sourceTitle} ·{' '}
-                              {flag.interactionRule.sourceVersion} ↗
-                            </Text>
-                          </Pressable>
-                        ) : null}
-                        <View style={styles.flagActions}>
-                          <Pressable
-                            accessibilityRole="button"
-                            disabled={updatingFlagId === flag.id}
-                            onPress={() =>
-                              changeFlagStatus(
-                                flag.id,
-                                flag.status === 'reviewed' ? 'open' : 'reviewed'
-                              )
-                            }
-                            style={styles.outlineAction}
-                          >
-                            <Text style={styles.outlineActionText}>
-                              {flag.status === 'reviewed' ? 'Mark open' : 'Mark reviewed'}
-                            </Text>
-                          </Pressable>
-                          {flag.status !== 'dismissed' ? (
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={updatingFlagId === flag.id}
-                              onPress={() => changeFlagStatus(flag.id, 'dismissed')}
-                              style={styles.textAction}
-                            >
-                              <Text style={styles.textActionText}>Dismiss from open signals</Text>
-                            </Pressable>
-                          ) : (
-                            <Pressable
-                              accessibilityRole="button"
-                              disabled={updatingFlagId === flag.id}
-                              onPress={() => changeFlagStatus(flag.id, 'open')}
-                              style={styles.textAction}
-                            >
-                              <Text style={styles.textActionText}>Reopen signal</Text>
-                            </Pressable>
-                          )}
-                        </View>
-                        <Text style={styles.reviewMeaning}>
-                          Reviewed means discussed, not medically verified.
-                        </Text>
-                      </View>
-                    ))}
-                  </View>
-                ) : null}
-
-                {summary?.checklistItems.length ? (
-                  <View style={styles.checklist}>
-                    <Text style={styles.evidenceLabel}>UNCONFLICTED RECORDED ACTIONS</Text>
-                    {summary.checklistItems.map((item) => (
-                      <Pressable
-                        accessibilityRole="button"
-                        key={item.id}
-                        onPress={() => onOpenDocument(item.documentId)}
-                        style={styles.checklistItem}
-                      >
-                        <Text style={styles.checklistText}>{item.text}</Text>
-                        <Text style={styles.sourceReference}>Open confirmed source →</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : null}
-              </View>
-
-              <View style={styles.section}>
-                <View style={styles.sectionHeading}>
-                  <View style={styles.sectionCopy}>
                     <Text accessibilityRole="header" style={typography.subtitle}>
-                      Care-conference briefing pack
+                      {uiText(preferredLanguage, 'Pre-Conference Briefing Pack', '会议前简报')}
                     </Text>
                     <Text style={styles.sectionDescription}>
-                      Save a fixed, source-backed snapshot for the coordinator. Later captures do
-                      not silently change an existing pack.
+                      {uiText(preferredLanguage, 'Create a fixed, source-backed snapshot for the coordinator. Later captures do not silently change an existing pack.', '为协调员创建有来源依据的固定快照。之后新增的记录不会自动改变已保存的简报。')}
                     </Text>
                   </View>
                   <Pressable
                     accessibilityRole="button"
-                    disabled={
-                      summary?.reconciliationStatus !== 'complete' || generatingBriefing
-                    }
+                    disabled={documents.length === 0 || generatingBriefing}
                     onPress={createBriefing}
                     style={[
                       styles.addButton,
-                      (summary?.reconciliationStatus !== 'complete' ||
-                        generatingBriefing) &&
-                        styles.disabledButton,
+                      (documents.length === 0 || generatingBriefing) && styles.disabledButton,
                     ]}
                     testID="generate-briefing-pack"
                   >
                     {generatingBriefing ? (
                       <ActivityIndicator color={colors.primaryText} />
                     ) : (
-                      <Text style={styles.addButtonText}>Generate briefing pack</Text>
+                      <Text style={styles.addButtonText}>
+                        {uiText(preferredLanguage, 'Generate briefing pack', '生成简报')}
+                      </Text>
                     )}
                   </Pressable>
                 </View>
-                {summary?.reconciliationStatus !== 'complete' ? (
-                  <Text style={styles.reviewMeaning}>
-                    Compare the current confirmed records before generating a pack.
-                  </Text>
-                ) : null}
                 {briefingError ? (
                   <View accessibilityLiveRegion="polite" style={styles.reconciliationError}>
                     <Text style={styles.errorText}>{briefingError}</Text>
@@ -811,9 +514,11 @@ export default function CaseHomeScreen({
                 ) : null}
                 {briefingPacks.length === 0 ? (
                   <View style={styles.noSignals}>
-                    <Text style={styles.emptyTitle}>No saved briefing pack yet</Text>
+                    <Text style={styles.emptyTitle}>
+                      {uiText(preferredLanguage, 'No saved briefing pack yet', '暂无已保存的简报')}
+                    </Text>
                     <Text style={styles.emptyText}>
-                      Generate one when the confirmed record comparison is current.
+                      {uiText(preferredLanguage, 'Generate one from the current confirmed records.', '使用当前已确认的记录生成简报。')}
                     </Text>
                   </View>
                 ) : (
@@ -827,19 +532,21 @@ export default function CaseHomeScreen({
                         testID={`briefing-pack-${pack.id}`}
                       >
                         <Text style={styles.categoryLabel}>
-                          {index === 0 ? 'LATEST SAVED PACK' : 'SAVED PACK'}
+                          {index === 0
+                            ? uiText(preferredLanguage, 'LATEST SAVED PACK', '最新保存的简报')
+                            : uiText(preferredLanguage, 'SAVED PACK', '已保存的简报')}
                         </Text>
                         <Text style={styles.briefingTitle}>
-                          {new Intl.DateTimeFormat('en-AU', {
-                            dateStyle: 'medium',
-                            timeStyle: 'short',
-                          }).format(new Date(pack.createdAt))}
+                          {formatAppDateTime(pack.createdAt, preferredLanguage)}
                         </Text>
                         <Text style={styles.documentClaims}>
-                          {pack.snapshot.inputDocumentIds.length} confirmed sources ·{' '}
-                          {pack.snapshot.openSignals.length} open signals
+                          {preferredLanguage === 'zh-CN'
+                            ? `${pack.snapshot.inputDocumentIds.length} 个已确认来源 · ${pack.snapshot.openSignals.length} 项待确认信号`
+                            : `${pack.snapshot.inputDocumentIds.length} confirmed sources · ${pack.snapshot.openSignals.length} open signals`}
                         </Text>
-                        <Text style={styles.openDocument}>Open saved snapshot →</Text>
+                        <Text style={styles.openDocument}>
+                          {uiText(preferredLanguage, 'Open saved snapshot →', '打开已保存的快照 →')}
+                        </Text>
                       </Pressable>
                     ))}
                   </View>
@@ -1056,6 +763,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: 12,
     backgroundColor: colors.primary,
+  },
+  agentCard: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.md,
+    backgroundColor: colors.softBlue,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 18,
+    padding: spacing.lg,
+    marginTop: spacing.lg,
+  },
+  agentEyebrow: {
+    color: colors.blueText,
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+    marginBottom: spacing.xs,
   },
   addButtonText: {
     color: colors.primaryText,

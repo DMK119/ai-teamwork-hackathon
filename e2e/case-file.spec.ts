@@ -100,7 +100,7 @@ test('organises the confirmed resident timeline by RN, GP, dietitian and physio'
 
   await openAsCoordinator(page);
   await expect(page.getByRole('heading', { name: 'George Patel' })).toBeVisible();
-  await expect(page.getByText('Resident case file')).toBeVisible();
+  await expect(page.getByText('Resident Case File')).toBeVisible();
 
   for (const observation of OBSERVATIONS) {
     await page.getByTestId(`case-file-filter-${observation.discipline}`).click();

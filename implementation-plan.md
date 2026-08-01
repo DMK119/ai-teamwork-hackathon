@@ -1,336 +1,251 @@
-# Care Circle Translator MVP Implementation Plan — Revised
+# Care Circle Translator — Implementation Status and Completion Plan
 
-This plan supersedes the patient/caregiver-only direction. “Specialist” becomes the third role, covering facility staff such as RNs, physiotherapists, dietitians, GPs, and conference coordinators.
+_Updated 1 August 2026 after reviewing the server, web app, database schema,
+fixtures, unit and integration tests, Playwright journeys, and current
+uncommitted scope changes._
 
-The four committed foundation stages remain reusable. The current Stage 5 reconciliation work is uncommitted and will be adapted to the resident/discipline model before committing.
+## Product outcome
 
-## Product model
+Care Circle Translator is a local-first, source-backed workspace for residents,
+family caregivers, and aged-care specialists. It turns confirmed photos,
+documents, handwriting, typed observations, and short voice memos into a
+structured resident record. It then provides plain-language explanations,
+deterministic cross-discipline checks, role-specific record agents, and stable
+pre-conference briefing packs.
 
-The app has three entry roles:
+The product stops at conference preparation. Conference recording, conference
+outcomes, decisions, action items, and post-conference workflow are outside the
+active MVP.
 
-- **Managing my care:** opens the user’s own record.
-- **Family caregiver:** shows a list of linked residents they support.
-- **Facility staff / specialist:** shows assigned residents and records the staff member’s discipline.
-
-Terminology changes by audience:
-
-- Staff screens use **Residents**.
-- Caregiver screens use **People I support**.
-- The database uses `resident`.
+The safety boundary is unchanged: the app does not diagnose, prescribe, choose
+a current instruction, or tell someone to start, stop, skip, combine,
+substitute, or change a medicine or treatment.
 
 ```mermaid
 flowchart LR
-    A["Capture photo, document, or voice memo"] --> B{"Media type"}
-    B -->|"Document / handwriting"| C["Mistral OCR + Pixtral"]
-    B -->|"Voice memo"| D["Voxtral transcription"]
-    C --> E["Human confirmation"]
-    D --> E
-    E --> F["Structured resident case file"]
-    F --> G["Deterministic cross-discipline checks"]
-    G --> H["Conference briefing pack"]
-    H --> I["Confirmed decisions and action items"]
-    I --> F
+    A["Assigned resident workspace"] --> B["Capture or upload source"]
+    B --> C["Mistral OCR / vision / transcription / extraction"]
+    C --> D["Human review and correction"]
+    D --> E["Confirmed source-backed case file"]
+    E --> F["English or Simplified Chinese explanation"]
+    E --> G["Deterministic reconciliation"]
+    E --> H["Permission-scoped record agent"]
+    G --> I["Stable pre-conference briefing pack and PDF"]
 ```
 
-## Technical contract
+## As-built baseline
 
-Retain Expo, Express, SQLite, local files, and Mistral.
+The core MVP is implemented. The remaining work is hardening and scope cleanup,
+not a greenfield build.
 
-Replace the case-only model with:
+| Capability | Status | Current implementation |
+| --- | --- | --- |
+| Role and resident model | Implemented | `self`, `caregiver`, and `specialist` demo actors; RN, physiotherapy, dietetics, GP, pharmacy, and coordinator disciplines; assignment-scoped APIs |
+| Self and family workspace | Implemented | Personal dashboard, authorised family records, add/remove access, own-record removal protection |
+| Capture and confirmation | Implemented | Device camera, microphone, existing image/audio files, PDF, DOCX, and typed observations; 25 MB document and 10 MB/60-second audio limits; 24-hour drafts |
+| Source processing | Implemented | Direct PDF/DOCX extraction, Mistral OCR, vision cross-check, Voxtral transcription, structured extraction, fixture-mode equivalents |
+| Human safety gate | Implemented | Low-confidence fields lock confirmation; only confirmed captures enter the record; confirmation persists source, claims, provenance, author, and discipline atomically |
+| Structured case file | Implemented | Medication, instruction, laboratory, and observation entries; discipline filters; source pages/blocks and audio timestamps |
+| Translation | Implemented | English and Simplified Chinese explanations; revision-aware cache; protected medicine, dose, date, unit, and value strings; unsafe-output validation and retry |
+| Reconciliation | Implemented | Deterministic candidate generation for medication, follow-up, mobility, dietary/fluid, and acknowledgement rules; Mistral explains supplied candidates only |
+| Briefing packs | Implemented | Immutable cited snapshot, AI overview with positives and concerns, discipline sections, medicines, questions, source appendix, and local PDF |
+| Role-specific record agent | Implemented, requires final safety hardening | Resident, family/caregiver, and clinical-staff audiences; actor/resident conversation isolation; retrieval, citations, tables, charts, follow-ups, insufficient-data handling, and urgent escalation |
+| Interface localization | Substantially implemented | English and Simplified Chinese across the primary journeys; a final hard-coded-copy and error-state audit remains |
+| Offline quality gate | Implemented | Fixture-only data, blocked external browser requests, console/request failure checks, Axe coverage, keyboard checks, phone viewport, and simulated 200% zoom |
+| Live model acceptance | Pending environment acceptance | Synthetic live smoke script exists for OCR, vision, audio, translation, reconciliation, clinical agent, and briefing summary, but still requires a configured Mistral account |
 
-- Residents.
-- Demo actors and resident assignments.
-- Specialist disciplines.
-- Captures and capture drafts.
-- Confirmed observations and structured claims.
-- Documents and translations.
-- Reconciliation runs and source-backed flags.
-- Conferences, decisions, action items, and briefing packs.
-- Activity events.
+### Active API contract
 
-No production authentication claims will be made. A demo actor identifies the selected persona, while APIs enforce the planted resident assignments.
+- Actors and residents: `GET /api/demo-actors`, `GET|POST /api/residents`,
+  `GET|DELETE /api/residents/:id`, `GET /api/residents/:id/activity`.
+- Captures and records: `POST /api/captures/ingest`,
+  `GET|DELETE /api/captures/drafts/:id`,
+  `POST /api/captures/drafts/:id/confirm`, `GET /api/captures/:id`, and
+  `POST /api/captures/:id/translate`.
+- Case-file and checks: `GET /api/residents/:id/case-file`,
+  `GET /api/residents/:id/documents`, `POST /api/residents/:id/reconcile`,
+  `GET /api/residents/:id/summary`, and
+  `PATCH /api/reconciliation-flags/:id`.
+- Briefing packs: `GET|POST /api/residents/:id/briefing-packs`,
+  `GET /api/briefing-packs/:id`, and `GET /api/briefing-packs/:id/pdf`.
+- Record agents: `GET|POST /api/residents/:id/conversations`,
+  `GET /api/conversations/:id`, and `POST /api/conversations/:id/messages`.
 
-### Core APIs
+Every resident-scoped endpoint requires `X-Demo-Actor-Id` and checks the planted
+resident assignment. This is demo authorization, not production identity.
 
-- `GET /api/demo-actors`
-- `GET /api/residents`
-- `GET /api/residents/:id`
-- `GET /api/residents/:id/case-file`
-- `GET /api/residents/:id/activity`
-- `POST /api/captures/ingest`
-- `GET|DELETE /api/captures/drafts/:id`
-- `POST /api/captures/drafts/:id/confirm`
-- `GET /api/captures/:id`
-- `POST /api/captures/:id/translate`
-- `POST /api/residents/:id/reconcile`
-- `GET /api/residents/:id/summary`
-- `PATCH /api/reconciliation-flags/:id`
-- `POST /api/residents/:id/briefing-packs`
-- `GET /api/briefing-packs/:id`
-- `POST /api/residents/:id/conferences`
-- `POST /api/conferences/:id/process-notes`
-- `POST /api/conferences/:id/confirm-outcomes`
-- `PATCH /api/action-items/:id`
+## Synthetic acceptance scenarios
 
-## Synthetic residents
+1. **Margaret Lewis — medication reconciliation**
+   - Two confirmed apixaban doses and one ibuprofen record.
+   - Expected: exactly `different_dose` and `possible_interaction` questions.
 
-1. **Resident A — Medication reconciliation**
-   - GP and RN records contain two apixaban doses.
-   - Another discipline records ibuprofen.
-   - Expected: `different_dose` and `possible_interaction`.
+2. **Wei Li — multilingual support**
+   - English discharge and pharmacy sources.
+   - Expected: Simplified Chinese explanations with medicine names, doses,
+     dates, units, and values preserved exactly.
 
-2. **Resident B — Multilingual caregiver support**
-   - Caregiver-linked resident.
-   - English sources rendered with Simplified Chinese explanations.
-   - Medicine names, doses, dates, units, and values remain unchanged.
+3. **George Patel — cross-discipline follow-up**
+   - Dietitian-recorded weight loss without a later relevant RN or GP entry.
+   - Expected: one `weight_loss_without_follow_up` question with discipline and
+     source citations.
 
-3. **Resident C — Cross-discipline follow-up**
-   - Dietitian records weight loss.
-   - Later RN and GP records contain no documented follow-up.
-   - Expected: `missing_follow_up` with discipline and source citations.
+4. **Evelyn Hart — capture uncertainty**
+   - An uncertain medication-label dose and low-confidence voice phrase.
+   - Expected: confirmation remains locked until the source wording is
+     corrected.
 
-4. **Resident D — Capture uncertainty**
-   - Handwritten medication chart contains an uncertain dose.
-   - A short voice memo contains a low-confidence phrase.
-   - Both must be corrected before entering the case file.
+## Remaining implementation sequence
 
-## Stage 5 — Resident model and three-role experience
+### Milestone 1 — Finish the pre-conference scope cut
 
-- Add `self`, `caregiver`, and `specialist` personas.
-- Add specialist disciplines: RN, physiotherapy, dietetics, GP, pharmacy, and coordinator.
-- Replace care cases with residents and assignments.
-- Specialist sees assigned residents.
-- Caregiver sees all linked residents—not a single hard-coded case.
-- Self-managed users see only their own record.
-- Build resident cards with recent observations, medicines, open signals, and next conference.
-- Preserve the existing document upload and translation work inside resident profiles.
-- Adapt the uncommitted reconciliation contracts from `caseId` to `residentId`.
+The conference routes and screens have been removed, but conference-era data
+structures still exist. Remove the dormant implementation completely so the
+stored model and public contracts match the active product.
 
-Exit review:
+- Remove `conferences`, `conference_decisions`, `action_items`, and
+  `action_item_events` from the SQLite schema and reset fixtures.
+- Increment the schema version and verify deterministic rebuild/reset behavior.
+- Remove conference request, proposal, decision, action, and status schemas and
+  exported TypeScript types.
+- Restrict case-file entries and briefing citations to confirmed captures.
+- Remove `nextConferenceAt`, `changesSincePreviousConference`,
+  `previousConferenceDecisions`, and `unfinishedConferenceActions`; replace the
+  first with a neutral optional briefing date only if the UI genuinely needs it.
+- Rename `care-conference-briefing.pdf` and remaining care-conference test names
+  to pre-conference terminology.
+- Remove conference history and activity from fixture seeding and reset tests.
+- Retain explicit API tests proving removed conference and action endpoints
+  return the standard 404 envelope.
 
-- E2E covers all three personas.
-- Specialist and caregiver open every assigned resident.
-- Unassigned residents are absent from their lists and rejected by the API.
-- Review senior-friendly caregiver copy and fast staff navigation.
-- Publish the stage review, create one focused stage commit, then continue.
+Exit criteria:
 
-## Stage 6 — In-the-moment photo and voice capture
+- No active server, web, schema, seed, fixture, or contract reference can store
+  a conference outcome, decision, or action item.
+- A clean demo reset contains only residents, assignments, confirmed and draft
+  captures, translations, reconciliation, conversations, briefing packs, and
+  activity required by those features.
+- Typecheck, all server tests, web build, and all Playwright tests pass.
 
-- Add a prominent **Capture observation** action to resident profiles.
-- Support:
-  - In-app camera preview and shutter using the device camera.
-  - Existing photo upload.
-  - PDF/DOCX.
-  - In-app microphone recording with an automatic 60-second stop.
-  - Existing audio-file upload.
-  - Brief typed observation.
-- Request camera or microphone permission only when capture starts, release the
-  device stream after capture or navigation, and keep file fallbacks available
-  for unsupported browsers or denied permissions.
-- Automatically attach resident, staff discipline, author, and timestamp.
-- Use direct extraction for digital files.
-- Use Mistral OCR for scanned text and handwriting.
-- Use Pixtral for visible whiteboard, chart, and label context.
-- Use Voxtral for voice transcription.
-- Never infer medicine identity from pill appearance.
-- Store raw text/transcript, blocks, timestamps, confidence, and provenance.
-- Present one unified confirmation screen for every media type.
-- Low-confidence fields block confirmation until corrected.
-- Unconfirmed captures never enter the resident’s case file.
+### Milestone 2 — Harden the role-specific record agent
 
-Exit review:
+The record agent is functional and covered by integration/E2E tests, but its
+live-model safety checks must reach the same standard as translation and
+reconciliation.
 
-- Integration tests cover every media route, file validation, audio limits, model failures, deletion, expiry, and atomic confirmation.
-- E2E captures from synthetic camera and microphone streams, covers permission
-  denial, and retains the handwritten-note and uploaded-voice journeys.
-- Review capture time, touch targets, correction workflow, and privacy copy.
-- Publish the stage review, create one focused stage commit, then continue.
+- Keep strict structured parsing while accepting only explicitly safe formatting
+  drift from current Mistral responses; never recover or invent clinical content.
+- Add deterministic post-generation checks for diagnosis, prescribing, and
+  medication/treatment-change directions, with one constrained retry and a safe
+  failure after the second invalid response.
+- Bind each record finding, table row, and chart series to its own retrieved
+  source IDs instead of relying on one answer-level citation list.
+- Validate every chart number, unit, date, and label against retrieved confirmed
+  records before returning it.
+- Preserve actor, resident, and conversation isolation on create, list, read, and
+  message routes.
+- Ensure failed generations do not leave an unmatched user message or partial
+  assistant response.
+- Expand tests for prompt injection inside source text, unknown citation IDs,
+  unsupported numeric claims, unsafe advice, malformed optional visualizations,
+  empty retrieval, follow-up context, and urgent wording.
 
-## Stage 7 — Structured case file organized by discipline
+Exit criteria:
 
-- Convert confirmed captures into structured entries:
-  - Medication observations.
-  - Nutrition and weight.
-  - Mobility and falls.
-  - Symptoms and general observations.
-  - Tests and monitoring.
-  - Appointments and referrals.
-  - Care instructions.
-- Display a resident timeline and discipline-specific sections.
-- Preserve original wording beside any plain-language explanation.
-- Provide English and Simplified Chinese caregiver explanations.
-- Every entry links to the original capture, page/block, transcript timestamp, author, and discipline.
-- Automatically refresh the case file after confirmation.
-- “Continuous” means after confirmed captures—not unreviewed background inference.
+- No unvalidated record-specific sentence or numeric visualization is returned.
+- Unsafe or ungrounded model output is retried once, then replaced by a stable,
+  retryable safe failure.
+- Fixture and injected-generator tests cover resident, family/caregiver, and
+  clinical-staff audiences.
 
-Exit review:
+### Milestone 3 — Complete localization, accessibility, and presentation QA
 
-- Tests prove every structured entry maps to a confirmed capture.
-- Medicine names, doses, units, dates, weights, and lab values remain exact.
-- E2E filters one resident by RN, GP, dietitian, and physiotherapy.
-- Review empty, loading, model-failure, and stale-output states.
-- Publish the stage review, create one focused stage commit, then continue.
+- Audit every active label, placeholder, loading state, validation message,
+  empty state, error, and accessibility label for English and Simplified Chinese.
+- Keep original source wording untranslated; translate only interface and
+  explanation copy.
+- Verify visible focus, keyboard order, screen-reader names/states, no
+  colour-only meaning, touch targets, phone widths, and 200% zoom on every active
+  screen, including record-agent tables/charts and briefing packs.
+- Add E2E coverage for capture failure/retry, empty residents, stale
+  reconciliation, failed translation/briefing generation, and draft deletion.
+- Render and visually inspect briefing PDFs for Margaret Lewis and George Patel;
+  check wrapping, page breaks, citation readability, Unicode, and long source
+  wording.
+- Reconcile README claims and environment examples with the final schema and
+  route surface.
 
-## Stage 8 — Cross-discipline reconciliation
+Exit criteria:
 
-Adapt and complete the current deterministic reconciliation engine.
+- The active English and Chinese journeys contain no unintended English-only UI
+  copy.
+- Axe, keyboard, responsive, zoom, console, request, and PDF visual checks pass.
+- The offline demo can be completed from a clean reset without network access.
 
-Rules include:
+### Milestone 4 — Run live synthetic Mistral acceptance
 
-- Different medication dose.
-- Different frequency.
-- Conflicting timing or food instruction.
-- Start/discontinue conflict.
-- Possible duplicate medicine.
-- Versioned medication-interaction rules.
-- Overdue test or appointment.
-- Dietitian-recorded weight loss without subsequent RN/GP follow-up.
-- Mobility concern without a documented physiotherapy response.
-- Conflicting dietary or fluid instructions.
-- Action assigned but not acknowledged by the responsible discipline.
+Use only version-controlled or disposable synthetic material. Do not log source
+wording or credentials.
 
-Mistral may explain supplied candidates but cannot create candidates or select a winning instruction.
+- Verify the configured OCR, vision, text, audio, and reconciliation model
+  aliases against the models available to the configured account.
+- OCR the handwritten note and process one photographed chart/label.
+- Transcribe and confirm a voice memo no longer than 60 seconds.
+- Generate structured claims, English and Simplified Chinese explanations, one
+  deterministic-signal explanation, role-specific record-agent answers, and a
+  cited briefing summary.
+- Assert exact protected strings, known source IDs, schema validity, grounded
+  numeric output, uncertainty handling, and prohibited-direction filters.
+- Repeat the complete offline suite after live acceptance.
 
-Every signal includes:
+Exit criteria:
 
-- Resident ID.
-- Capture and claim IDs.
-- Disciplines involved.
-- Original wording.
-- Interaction-rule provenance where applicable.
-- A neutral question for the care team.
+- Every live step passes the same schemas and deterministic safety validators as
+  fixture mode.
+- Any unresolved uncertainty, unknown citation, changed protected value,
+  unsupported number, unsafe direction, or schema mismatch blocks acceptance.
+- An upstream outage is reported separately and is waived only by the user.
 
-Exit review:
+## Release gate
 
-- Unit tests cover every rule, aliases, symmetry, discipline boundaries, and false positives.
-- Residents A–D produce exactly their planted outcomes.
-- No generated sentence tells anyone to alter medication or treatment.
-- Publish the stage review, create one focused stage commit, then continue.
+Run from a clean fixture reset:
 
-## Stage 9 — Conference briefing pack
+```bash
+npm run demo:reset
+npm run typecheck
+npm test
+npm --prefix web run build
+npm run test:e2e
+```
 
-- Generate a source-backed briefing pack from confirmed records.
-- Include:
-  - Resident snapshot.
-  - Changes since the previous conference.
-  - Discipline-by-discipline summaries.
-  - Documented medicines.
-  - Open contradictions and missing follow-ups.
-  - Overdue and upcoming actions.
-  - Questions requiring team confirmation.
-  - Source appendix.
-- Create a stable snapshot so later captures do not silently alter an existing pack.
-- Render an accessible screen view and local PDF export.
-- Exclude unresolved draft captures.
-- Mark AI-written prose as a summary of confirmed records.
+Then run the live synthetic check when credentials are intentionally provided:
 
-Exit review:
+```bash
+npm run smoke:live -- /absolute/path/to/synthetic-care-memo.wav
+```
 
-- Every pack statement cites a capture or structured claim.
-- E2E generates and opens a pack for Residents A and C.
-- PDF rendering is visually inspected.
-- Review pack length, conference usefulness, and prohibited advice.
-- Publish the stage review, create one focused stage commit, then continue.
+Release is complete only when:
 
-## Stage 10 — Conference outcomes and action logging
-
-- Start a conference from the resident profile or briefing pack.
-- Capture conference notes by text or voice.
-- Voxtral transcribes voice; uncertain transcript segments require correction.
-- Extract proposed:
-  - Decisions.
-  - Action items.
-  - Responsible discipline/person.
-  - Due date.
-  - Source discussion item.
-- Require coordinator confirmation before saving anything.
-- Log confirmed decisions and actions into the resident’s case file.
-- Action states: `open`, `acknowledged`, `completed`, `cancelled`.
-- The next briefing pack includes previous decisions and unfinished actions.
-
-Exit review:
-
-- Tests prove unconfirmed AI proposals never become actions.
-- E2E records a conference, confirms outcomes, completes an action, and generates the next pack.
-- Review audit history, ownership wording, and date preservation.
-- Publish the stage review, create one focused stage commit, then continue.
-
-## Stage 11 — Complete offline E2E and accessibility hardening
-
-Run the entire MVP in fixture mode without network access.
-
-Required journeys:
-
-- Specialist selects a discipline, opens a resident, captures handwriting and voice, corrects uncertainty, and confirms.
-- Caregiver sees a list of linked residents and opens translated source-backed information.
-- Self-managed user sees only their own record.
-- Resident A exposes the medication hidden signal.
-- Resident C exposes the cross-discipline missing follow-up.
-- Coordinator generates a briefing pack and records conference outcomes.
-- Database reset restores the same residents, assignments, captures, signals, and conference history.
-
-Add:
-
-- Axe checks.
-- Keyboard-only operation.
-- Phone and desktop viewports.
-- 200% zoom.
-- Visible focus.
-- No colour-only meaning.
-- Console and failed-request checks.
-- Dead legacy code removal.
-- Revised README and environment examples.
-
-Exit review:
-
-- All unit, integration, build, accessibility, and E2E checks pass from a clean reset.
-- Review capture speed and complete demo timing.
-- Publish the stage review, create one focused stage commit, then continue.
-
-## Stage 12 — Live Mistral, Pixtral, and Voxtral acceptance
-
-Using only synthetic material:
-
-- OCR one handwritten note.
-- Process one whiteboard or medication-chart photo with Pixtral.
-- Transcribe one short voice memo with Voxtral.
-- Extract and confirm structured observations.
-- Translate one caregiver-facing source.
-- Explain one deterministic cross-discipline signal.
-- Process one conference memo into proposed actions.
-
-Verify the current environment-configured model aliases and apply the same schemas and safety validators used in fixture mode.
-
-Exit review:
-
-- Repeat the entire offline suite afterward.
-- Report request outcomes without credentials.
-- Treat schema or safety failures as blockers.
-- An upstream outage may be waived only by the user.
-- Publish the final review and create the final stage commit.
-- Do not deploy, push, or open a PR.
-
-## Global acceptance criteria
-
-- Specialist is a visible third role.
-- Specialists and caregivers receive resident lists based on assignments.
-- A staff member can begin capture from a resident profile with minimal metadata entry.
-- Photos, handwriting, whiteboards, documents, and voice memos are supported.
-- No unconfirmed AI extraction enters the case file.
-- Every case-file statement, signal, decision, and action has source provenance.
-- AI never diagnoses or recommends treatment or medication changes.
-- Contradictory medication claims never become ordinary action items.
-- Conference actions require human confirmation.
-- The next conference retains prior decisions and unfinished work.
-- The full automated demo works offline with synthetic data.
+- The stored schema and TypeScript contracts contain no post-conference model.
+- Only confirmed human-reviewed sources enter the resident case file.
+- Every record finding, translation, reconciliation signal, chart, and briefing
+  statement is source-backed and permission-scoped.
+- AI-generated output passes deterministic grounding and prohibited-advice
+  validation.
+- The four planted residents produce their exact expected outcomes.
+- English and Simplified Chinese, accessibility, phone, zoom, PDF, reset, and
+  offline-network checks pass.
+- Live synthetic acceptance passes or the user explicitly waives only a verified
+  upstream outage.
 
 ## Exclusions
 
-- Real authentication or production authorization.
-- Real resident or patient data.
-- EHR, pharmacy, or clinical-system integrations.
-- Clinical decision support or comprehensive interaction checking.
-- Automated treatment recommendations.
+- Production authentication, invitations, or authorization.
+- Real resident, patient, or caregiver data.
+- EHR, pharmacy, pathology, scheduling, or other clinical-system integrations.
+- Clinical decision support or comprehensive medication-interaction checking.
+- Diagnosis, treatment recommendations, or medication-change instructions.
+- Conference recording, outcomes, decisions, or action-item management.
 - Background recording or ambient surveillance.
-- Production encryption or regulatory-compliance claims.
-- Deployment or external publication.
+- Production encryption, regulatory-compliance, or deployment claims.
+- Deployment, push, pull request, or external publication.
